@@ -310,9 +310,9 @@ export default function App() {
                 value={settings.provider}
                 onChange={(e) => update('provider', e.target.value as Settings['provider'])}
               >
-                <option value="auto">Auto (Gemini → Ollama fallback)</option>
-                <option value="gemini">Google Gemini</option>
-                <option value="ollama">Local Ollama</option>
+                <option value="auto">Auto — Gemini primary, Ollama optional fallback</option>
+                <option value="gemini">Google Gemini only</option>
+                <option value="ollama">Local Ollama only</option>
               </select>
             </div>
             <div className="field">

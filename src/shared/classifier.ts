@@ -125,9 +125,44 @@ export async function refreshLlmStatus(force = false): Promise<LlmStatus> {
     await setLlmStatus(next);
     lastProbe = Date.now();
     probing = null;
+    // Whenever the AI comes online, refresh the offline keyword cache for
+    // user-configured topics (no-op if already expanded for these topics).
+    if (next.reachable) void maybeExpandCustomTopics();
     return next;
   })();
   return probing;
+}
+
+const EXPANSION_KEY = 'topicsExpandedHash';
+let expansionInFlight = false;
+
+function topicsFingerprint(topics: string[]): string {
+  let h = 5381;
+  for (const ch of topics.join('|').toLowerCase()) {
+    h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/** Expand custom topics into local keywords once per unique topic set. */
+async function maybeExpandCustomTopics(): Promise<void> {
+  if (expansionInFlight) return;
+  expansionInFlight = true;
+  try {
+    const settings = await getSettings();
+    if (!settings.customTopics.length) return;
+    const fp = topicsFingerprint(settings.customTopics);
+    const res = await chrome.storage.local.get(EXPANSION_KEY);
+    if (res[EXPANSION_KEY] === fp) return; // already expanded for these topics
+    const learned = await expandCustomTopics();
+    if (learned > 0) {
+      await chrome.storage.local.set({ [EXPANSION_KEY]: fp });
+    }
+  } catch {
+    /* offline or provider error — retry on next probe */
+  } finally {
+    expansionInFlight = false;
+  }
 }
 
 /**
@@ -137,65 +172,85 @@ export async function refreshLlmStatus(force = false): Promise<LlmStatus> {
 export async function expandCustomTopics(): Promise<number> {
   const settings = await getSettings();
   if (!settings.customTopics.length) return 0;
-  try {
-    const prompt = `List up to 40 short keywords or search phrases (1-4 words each) that a student would search while studying these topics. Reply with JSON only: {"keywords": ["..."]}\n\nTopics:\n${settings.customTopics
-      .map((t) => `- ${t}`)
-      .join('\n')}`;
-    const base = settings.ollamaBaseUrl.replace(/\/+$/, '');
-    let text = '';
-    if (settings.provider !== 'gemini' || !settings.geminiApiKey) {
-      const res = await fetch(`${base}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: settings.ollamaModel,
-          stream: false,
-          format: 'json',
-          messages: [{ role: 'user', content: prompt }],
-          options: { temperature: 0.3, num_predict: 500 },
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { message?: { content?: string } };
-        text = data.message?.content ?? '';
-      }
-    }
-    if (!text && settings.geminiApiKey) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          settings.geminiModel,
-        )}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': settings.geminiApiKey,
+
+  const prompt = `List up to 40 short keywords or search phrases (1-4 words each) that a student would search while studying these topics. Reply with JSON only: {"keywords": ["..."]}\n\nTopics:\n${settings.customTopics
+    .map((t) => `- ${t}`)
+    .join('\n')}`;
+
+  // Gemini is primary; Ollama is the optional local fallback. Each provider
+  // is tried independently so one failing doesn't block the other.
+  const attempts: { name: 'gemini' | 'ollama'; run: () => Promise<string> }[] = [];
+
+  if (settings.geminiApiKey && settings.provider !== 'ollama') {
+    attempts.push({
+      name: 'gemini',
+      run: async () => {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            settings.geminiModel,
+          )}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': settings.geminiApiKey,
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.3, responseMimeType: 'application/json' },
+            }),
           },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.3, responseMimeType: 'application/json' },
-          }),
-        },
-      );
-      if (res.ok) {
+        );
+        if (!res.ok) throw new Error(`gemini HTTP ${res.status}`);
         const data = (await res.json()) as {
           candidates?: { content?: { parts?: { text?: string }[] } }[];
         };
-        text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-      }
-    }
-    if (!text) return 0;
-    const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return 0;
-    const parsed = JSON.parse(match[0]) as { keywords?: unknown };
-    const keywords = Array.isArray(parsed.keywords)
-      ? parsed.keywords.filter((k): k is string => typeof k === 'string')
-      : [];
-    await learnKeywords(keywords, 'Uncategorized', 'user-topic');
-    return keywords.length;
-  } catch {
-    return 0;
+        return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      },
+    });
   }
+
+  if (settings.provider !== 'gemini') {
+    attempts.push({
+      name: 'ollama',
+      run: async () => {
+        const base = settings.ollamaBaseUrl.replace(/\/+$/, '');
+        const res = await fetch(`${base}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: settings.ollamaModel,
+            stream: false,
+            format: 'json',
+            messages: [{ role: 'user', content: prompt }],
+            options: { temperature: 0.3, num_predict: 500 },
+          }),
+        });
+        if (!res.ok) throw new Error(`ollama HTTP ${res.status}`);
+        const data = (await res.json()) as { message?: { content?: string } };
+        return data.message?.content ?? '';
+      },
+    });
+  }
+
+  for (const attempt of attempts) {
+    try {
+      const text = await attempt.run();
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) continue;
+      const parsed = JSON.parse(match[0]) as { keywords?: unknown };
+      const keywords = Array.isArray(parsed.keywords)
+        ? parsed.keywords.filter((k): k is string => typeof k === 'string')
+        : [];
+      if (keywords.length) {
+        await learnKeywords(keywords, 'Uncategorized', 'user-topic');
+        return keywords.length;
+      }
+    } catch {
+      // try next provider
+    }
+  }
+  return 0;
 }
 
 /** Store a blocked attempt when the override sentence is submitted. */
