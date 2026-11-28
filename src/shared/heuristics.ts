@@ -36,6 +36,7 @@ export function classifyHeuristic(
   learned: { keyword: string; category: Category; weight: number }[],
   allowedDomains: string[],
   strictness: Strictness,
+  sessionActive = false,
 ): HeuristicOutcome {
   const domain = domainOf(ctx.url);
   const haystack = `${ctx.title} ${ctx.query ?? ''} ${ctx.snippet} ${domain}`;
@@ -109,7 +110,7 @@ export function classifyHeuristic(
     };
   }
 
-  if (total === 0 && isDistractionDomain && !isSearchPage) {
+  if (total === 0 && isDistractionDomain && !isSearchPage && strictness !== 'lenient') {
     return {
       result: {
         verdict: 'BLOCKED',

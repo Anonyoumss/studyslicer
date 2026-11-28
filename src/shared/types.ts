@@ -1,5 +1,8 @@
 // ── StudySlicer shared types ────────────────────────────────────────────────
 
+export type SessionMode = 'sat' | 'gat' | 'both' | 'custom';
+
+/** @deprecated kept for backwards compatibility with v1 stored sessions */
 export type FocusMode = 'gat' | 'sat' | 'both';
 
 export type Category =
@@ -7,12 +10,14 @@ export type Category =
   | 'SAT Reading/Writing'
   | 'GAT Quantitative'
   | 'GAT Verbal'
+  | 'Custom Topic'
   | 'Distraction'
   | 'Uncategorized';
 
 export type VerdictValue = 'ALLOWED' | 'BLOCKED';
 
-export type LlmProvider = 'gemini' | 'ollama' | 'auto';
+export type LlmProvider = 'auto' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
+export type ConcreteProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
 export type Strictness = 'lenient' | 'balanced' | 'strict';
 
@@ -20,18 +25,38 @@ export interface Settings {
   provider: LlmProvider;
   geminiApiKey: string;
   geminiModel: string;
+  openaiApiKey: string;
+  openaiModel: string;
+  anthropicApiKey: string;
+  anthropicModel: string;
   ollamaBaseUrl: string;
   ollamaModel: string;
   seedColor: string;
   strictness: Strictness;
-  customTopics: string[]; // user-defined study topics
+  customTopics: string[]; // user-defined study topics (also feed Custom sessions)
   allowedDomains: string[];
+  presetAllowlist: string[]; // ids of enabled ALWAYS_ALLOWED presets
   darkMode: 'system' | 'light' | 'dark';
 }
 
 export interface FocusSession {
-  mode: FocusMode;
+  mode: SessionMode;
   startedAt: number; // epoch ms
+  topics?: string[]; // snapshot of topics for 'custom' mode
+}
+
+/** Pre-computed summary stored in chrome.storage.local for instant popup paint. */
+export interface LiveSummary {
+  session: FocusSession | null;
+  elapsedSeconds: number;
+  todayStats: {
+    searches: number;
+    blocked: number;
+    allowedSeconds: number;
+    blockedSeconds: number;
+  };
+  llmStatus: LlmStatus;
+  updatedAt: number;
 }
 
 export interface StudySlice {
@@ -45,7 +70,7 @@ export interface StudySlice {
   category: Category;
   verdict: VerdictValue;
   aiReason: string;
-  focusMode?: FocusMode | null;
+  focusMode?: SessionMode | null;
 }
 
 export interface SearchRecord {
@@ -72,7 +97,10 @@ export type VerdictSource =
   | 'cache'
   | 'heuristic'
   | 'domain'
+  | 'preset'
   | 'llm-gemini'
+  | 'llm-openai'
+  | 'llm-anthropic'
   | 'llm-ollama'
   | 'fallback'
   | 'temp-pass';
@@ -97,9 +125,10 @@ export interface LearningEntry {
 export interface PageContext {
   url: string;
   title: string;
-  query?: string;
+  query?: string; // search query OR submitted chat prompt
   snippet: string; // top ~300 chars of visible text / video description
   engine?: string;
+  kind?: 'page' | 'chat-prompt'; // 'chat-prompt' = intercepted AI-chatbot submission
 }
 
 export interface LlmStatus {
@@ -119,8 +148,10 @@ export type Message =
   | { type: 'SHOW_BLOCK'; tabId: number; reason: string; category: Category }
   | { type: 'HIDE_BLOCK'; tabId: number }
   | { type: 'OVERRIDE'; url: string; sentence: string }
+  | { type: 'ACTIVITY'; kind?: 'input' | 'video' }
   | { type: 'GET_POPUP_STATE' }
-  | { type: 'SET_FOCUS_MODE'; mode: FocusMode | null }
+  | { type: 'GET_LIVE_SUMMARY' }
+  | { type: 'SET_FOCUS_MODE'; mode: SessionMode | null; topics?: string[] }
   | { type: 'OPEN_DASHBOARD' }
   | { type: 'GET_LOG'; limit?: number; offset?: number }
   | { type: 'GET_ANALYTICS'; days?: number }
@@ -134,6 +165,7 @@ export type Message =
 
 export interface PopupState {
   session: FocusSession | null;
+  elapsedSeconds: number;
   todayStats: {
     searches: number;
     blocked: number;
@@ -160,7 +192,10 @@ export interface LogEntry {
 export interface Analytics {
   days: number;
   totalSeconds: number;
-  byCategory: { category: Category; seconds: number; count: number }[];
+  allowedSeconds: number;
+  blockedSeconds: number;
+  blockRate: number; // 0..1
+  byCategory: { category: Category; seconds: number; count: number; share: number }[];
   byDay: { date: string; seconds: number; allowedSeconds: number; blockedSeconds: number }[];
   searchesToday: number;
   blockedToday: number;

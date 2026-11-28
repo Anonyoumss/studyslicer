@@ -1,6 +1,11 @@
 import { db, startOfDay } from '../shared/db';
-import { expandCustomTopics, recordOverride, refreshLlmStatus } from '../shared/classifier';
 import {
+  expandCustomTopics,
+  recordOverride,
+  refreshLlmStatus,
+} from '../shared/classifier';
+import {
+  getLiveSummary,
   getSession,
   getSettings,
   grantTempPass,
@@ -10,6 +15,7 @@ import {
 import type {
   Analytics,
   Category,
+  FocusSession,
   LogEntry,
   Message,
   PopupState,
@@ -20,9 +26,12 @@ import {
   getTrackedTab,
   handleTabRemoved,
   markIdle,
+  noteActivity,
   rehydrate,
+  setFocusedWindow,
   tick,
   trackNavigation,
+  updateLiveSummary,
 } from './tracker';
 
 // ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -41,10 +50,21 @@ chrome.runtime.onStartup.addListener(() => {
 void chrome.alarms.create('studyslicer-tick', { periodInMinutes: 0.5 });
 chrome.idle.setDetectionInterval(60);
 void rehydrate();
+void updateLiveSummary();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'studyslicer-tick') void tick();
 });
+
+// ── Window focus (engagement gating) ────────────────────────────────────────
+
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  setFocusedWindow(windowId);
+});
+void chrome.windows
+  .getLastFocused()
+  .then((w) => setFocusedWindow(w.id ?? chrome.windows.WINDOW_ID_NONE))
+  .catch(() => {});
 
 // ── Navigation & tab tracking ───────────────────────────────────────────────
 
@@ -62,7 +82,6 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete' && changeInfo.url) {
     void trackNavigation(tabId, changeInfo.url, tab.title);
-    // Re-evaluate in case the first classification lacked the content snippet.
     setTimeout(() => {
       void chrome.tabs
         .sendMessage(tabId, { type: 'EVAL_PAGE', tabId })
@@ -99,15 +118,21 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           const verdict = await classifyFromContent(msg.ctx, tabId);
           const session = await getSession();
           sendResponse({ ok: true, verdict, sessionActive: !!session });
-          // If a focus session is active and this is blocked, push the overlay.
           if (session && verdict.verdict === 'BLOCKED' && sender.tab?.id) {
-            await chrome.tabs.sendMessage(sender.tab.id, {
-              type: 'SHOW_BLOCK',
-              tabId: sender.tab.id,
-              reason: verdict.reason,
-              category: verdict.category,
-            });
+            await chrome.tabs
+              .sendMessage(sender.tab.id, {
+                type: 'SHOW_BLOCK',
+                tabId: sender.tab.id,
+                reason: verdict.reason,
+                category: verdict.category,
+              })
+              .catch(() => {});
           }
+          break;
+        }
+        case 'ACTIVITY': {
+          if (sender.tab?.id !== undefined) noteActivity(sender.tab.id);
+          sendResponse({ ok: true });
           break;
         }
         case 'GET_VERDICT_STATE': {
@@ -127,7 +152,9 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           await grantTempPass(msg.url, 5);
           await recordOverride(msg.url, msg.url, msg.sentence);
           if (sender.tab?.id) {
-            await chrome.tabs.sendMessage(sender.tab.id, { type: 'HIDE_BLOCK', tabId: sender.tab.id });
+            await chrome.tabs
+              .sendMessage(sender.tab.id, { type: 'HIDE_BLOCK', tabId: sender.tab.id })
+              .catch(() => {});
           }
           sendResponse({ ok: true });
           break;
@@ -136,24 +163,37 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           sendResponse({ ok: true, state: await buildPopupState(sender.tab?.id) });
           break;
         }
+        case 'GET_LIVE_SUMMARY': {
+          sendResponse({ ok: true, summary: await getLiveSummary() });
+          break;
+        }
         case 'SET_FOCUS_MODE': {
           if (msg.mode === null) {
             await setSession(null);
-            // Dismiss any mounted blockers since the session ended.
             const tabs = await chrome.tabs.query({});
             for (const t of tabs) {
               if (t.id !== undefined) {
-                void chrome.tabs.sendMessage(t.id, { type: 'HIDE_BLOCK', tabId: t.id }).catch(() => {});
+                void chrome.tabs
+                  .sendMessage(t.id, { type: 'HIDE_BLOCK', tabId: t.id })
+                  .catch(() => {});
               }
             }
           } else {
-            await setSession({ mode: msg.mode, startedAt: Date.now() });
+            const session: FocusSession = {
+              mode: msg.mode,
+              startedAt: Date.now(),
+              topics: msg.mode === 'custom' ? msg.topics : undefined,
+            };
+            await setSession(session);
           }
+          await updateLiveSummary();
           sendResponse({ ok: true });
           break;
         }
         case 'OPEN_DASHBOARD': {
-          await chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard/dashboard.html') });
+          await chrome.tabs.create({
+            url: chrome.runtime.getURL('src/dashboard/dashboard.html'),
+          });
           sendResponse({ ok: true });
           break;
         }
@@ -197,7 +237,6 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         case 'SET_SETTINGS': {
           const next = await setSettings(msg.settings);
-          // If custom topics changed, try to expand them into local keywords.
           if (msg.settings.customTopics) {
             void expandCustomTopics();
           }
@@ -224,6 +263,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
             db.verdictCache.clear(),
             db.learnings.clear(),
           ]);
+          await updateLiveSummary();
           sendResponse({ ok: true });
           break;
         }
@@ -234,7 +274,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
       sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
     }
   })();
-  return true; // async sendResponse
+  return true;
 });
 
 // ── Popup state ─────────────────────────────────────────────────────────────
@@ -268,8 +308,16 @@ async function buildPopupState(tabId?: number): Promise<PopupState> {
     }
   }
 
-  return { session, todayStats, llmStatus, currentTab };
+  return {
+    session,
+    elapsedSeconds: session ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000)) : 0,
+    todayStats,
+    llmStatus,
+    currentTab,
+  };
 }
+
+// ── Streak & analytics ──────────────────────────────────────────────────────
 
 /** Consecutive days (ending today or yesterday) with at least one ALLOWED slice. */
 async function computeStreak(): Promise<number> {
@@ -279,7 +327,6 @@ async function computeStreak(): Promise<number> {
   );
   let streak = 0;
   const d = new Date();
-  // Allow today to be empty (session may not have logged yet).
   if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1);
   while (days.has(d.toDateString())) {
     streak++;
@@ -287,8 +334,6 @@ async function computeStreak(): Promise<number> {
   }
   return streak;
 }
-
-// ── Analytics ───────────────────────────────────────────────────────────────
 
 async function buildAnalytics(days: number): Promise<Analytics> {
   const since = startOfDay(Date.now() - (days - 1) * 24 * 60 * 60 * 1000);
@@ -300,6 +345,12 @@ async function buildAnalytics(days: number): Promise<Analytics> {
   const blockedToday = slices.filter(
     (s) => s.verdict === 'BLOCKED' && s.timestamp >= startOfDay(),
   ).length;
+
+  const totalSeconds = slices.reduce((a, s) => a + s.durationSeconds, 0);
+  const allowedSeconds = slices
+    .filter((s) => s.verdict === 'ALLOWED')
+    .reduce((a, s) => a + s.durationSeconds, 0);
+  const blockedSeconds = totalSeconds - allowedSeconds;
 
   const catMap = new Map<Category, { seconds: number; count: number }>();
   const dayMap = new Map<string, { seconds: number; allowedSeconds: number; blockedSeconds: number }>();
@@ -320,8 +371,15 @@ async function buildAnalytics(days: number): Promise<Analytics> {
 
   return {
     days,
-    totalSeconds: slices.reduce((a, s) => a + s.durationSeconds, 0),
-    byCategory: [...catMap.entries()].map(([category, v]) => ({ category, ...v })),
+    totalSeconds,
+    allowedSeconds,
+    blockedSeconds,
+    blockRate: totalSeconds > 0 ? blockedSeconds / totalSeconds : 0,
+    byCategory: [...catMap.entries()].map(([category, v]) => ({
+      category,
+      ...v,
+      share: totalSeconds > 0 ? v.seconds / totalSeconds : 0,
+    })),
     byDay: [...dayMap.entries()]
       .map(([date, v]) => ({ date, ...v }))
       .sort((a, b) => a.date.localeCompare(b.date)),

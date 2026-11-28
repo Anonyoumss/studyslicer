@@ -1,15 +1,40 @@
-import { db, getCachedVerdict, getLearnedKeywords, learnKeywords, putCachedVerdict } from './db';
+import {
+  db,
+  getCachedVerdict,
+  getLearnedKeywords,
+  learnKeywords,
+  putCachedVerdict,
+} from './db';
+import {
+  DISTRACTION_DOMAINS,
+  effectiveAllowedDomains,
+  effectiveSessionTopics,
+  SOCIAL_DISTRACTION_DOMAINS,
+} from './knowledge';
 import { classifyHeuristic } from './heuristics';
-import { DISTRACTION_DOMAINS, domainOf } from './knowledge';
-import { judgeWithLlm, probeProvider, statusFromProbe } from './llm';
-import { getLlmStatus, getSettings, getTempPasses, hasTempPass, setLlmStatus } from './settings';
-import type { Category, LlmStatus, PageContext, VerdictResult } from './types';
+import { generateText, judgeWithLlm, probeProvider, statusFromProbe } from './llm';
+import {
+  getLlmStatus,
+  getSession,
+  getSettings,
+  getTempPasses,
+  hasTempPass,
+  setLlmStatus,
+} from './settings';
+import type {
+  Category,
+  ConcreteProvider,
+  LlmStatus,
+  PageContext,
+  VerdictResult,
+} from './types';
 
 const VALID_CATEGORIES: Category[] = [
   'SAT Math',
   'SAT Reading/Writing',
   'GAT Quantitative',
   'GAT Verbal',
+  'Custom Topic',
   'Distraction',
   'Uncategorized',
 ];
@@ -18,12 +43,39 @@ function normalizeCategory(s: string): Category {
   return (VALID_CATEGORIES as string[]).includes(s) ? (s as Category) : 'Uncategorized';
 }
 
+const PROVIDER_SOURCE: Record<ConcreteProvider, VerdictResult['source']> = {
+  gemini: 'llm-gemini',
+  openai: 'llm-openai',
+  anthropic: 'llm-anthropic',
+  ollama: 'llm-ollama',
+};
+
+function domainOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Full classification pipeline:
- *   temp pass → cache → Tier-1 heuristics → LLM judge → offline fallback
+ *   temp pass → preset/user allowlist → cache → Tier-1 heuristics
+ *   → session-aware rules → LLM judge → offline fallback
  */
 export async function classify(ctx: PageContext): Promise<VerdictResult> {
   const settings = await getSettings();
+  const session = await getSession();
+  const sessionActive = session !== null;
+  const topics = effectiveSessionTopics(
+    session?.mode,
+    session?.topics,
+    settings.customTopics,
+  );
+  const allowedDomains = effectiveAllowedDomains(
+    settings.presetAllowlist,
+    settings.allowedDomains,
+  );
 
   // 0. Temporary pass from typed-sentence override.
   if (await hasTempPass(ctx.url)) {
@@ -42,53 +94,87 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
       verdict: cached.verdict,
       category: cached.category,
       reason: cached.reason,
-      source: 'cache',
+      source: cached.source,
     };
   }
 
-  // 2. Tier-1 instant heuristics.
+  // 2. Tier-1 instant heuristics (includes preset + user allowlists).
   const learned = await getLearnedKeywords();
-  const heur = classifyHeuristic(ctx, learned, settings.allowedDomains, settings.strictness);
+  // Custom-session topics act as strong local keywords even before expansion.
+  const topicBoosts =
+    session?.mode === 'custom' && session.topics?.length
+      ? session.topics.map((t) => ({
+          keyword: t.toLowerCase(),
+          category: 'Custom Topic' as Category,
+          weight: 4,
+        }))
+      : [];
+  const heur = classifyHeuristic(
+    ctx,
+    [...learned, ...topicBoosts],
+    allowedDomains,
+    sessionActive ? settings.strictness : 'lenient',
+    sessionActive,
+  );
   if (heur.result) {
     await cacheResult(ctx, heur.result);
-    if (heur.result.verdict === 'ALLOWED' && heur.result.keywords?.length) {
-      await learnKeywords(heur.result.keywords, heur.result.category, 'llm');
-    }
     return heur.result;
   }
 
-  // 3. LLM judge.
-  try {
-    const { result, provider } = await judgeWithLlm(settings, ctx);
+  // 3. Zero-grace social/distraction block while a session is active:
+  //    if the page is a known social/chat domain and heuristics found no
+  //    study signal, block immediately — no LLM round-trip needed.
+  if (sessionActive) {
+    const domain = domainOf(ctx.url);
+    const isSocial = SOCIAL_DISTRACTION_DOMAINS.some((d) => domain === d || domain.endsWith('.' + d));
+    const hasStudySignal = heur.matchedKeywords.length > 0;
+    if (isSocial && !hasStudySignal && ctx.kind !== 'chat-prompt') {
+      const verdict: VerdictResult = {
+        verdict: 'BLOCKED',
+        category: 'Distraction',
+        reason: `"${domain}" is off-topic for your ${session.mode.toUpperCase()} session.`,
+        source: 'heuristic',
+      };
+      await cacheResult(ctx, verdict);
+      return verdict;
+    }
+  }
+
+  // 4. LLM judge — session topics steer the decision. Skipped entirely when
+  //    no focus session is active (saves quota; heuristics + fallback suffice
+  //    for passive logging).
+  if (sessionActive) {
+    try {
+    const { result, provider } = await judgeWithLlm(settings, ctx, topics);
     const verdict: VerdictResult = {
       verdict: result.allowed ? 'ALLOWED' : 'BLOCKED',
       category: normalizeCategory(result.subject),
       reason: result.reason || `Classified by ${provider}.`,
-      source: provider === 'gemini' ? 'llm-gemini' : 'llm-ollama',
+      source: PROVIDER_SOURCE[provider],
       keywords: result.keywords,
     };
     await cacheResult(ctx, verdict);
-    // Learn study keywords so the offline heuristic layer improves over time.
     if (result.allowed && result.keywords.length) {
       await learnKeywords(result.keywords, verdict.category, 'llm');
     }
-    void refreshLlmStatus();
-    return verdict;
-  } catch {
-    void refreshLlmStatus();
+      void refreshLlmStatus();
+      return verdict;
+    } catch {
+      void refreshLlmStatus();
+    }
   }
 
-  // 4. Offline fallback — best-effort heuristic guess.
+  // 5. Offline fallback — best-effort heuristic guess; never hard-blocks
+  //    except obvious distraction domains under strict mode + active session.
   const fallback: VerdictResult = {
-    verdict: heur.matchedKeywords.length > 0 ? 'ALLOWED' : 'ALLOWED', // never hard-block offline
-    category: heur.matchedKeywords.length ? 'Uncategorized' : 'Uncategorized',
+    verdict: 'ALLOWED',
+    category: 'Uncategorized',
     reason:
-      'AI providers unreachable — used local keyword heuristics. Configure Gemini or Ollama for smarter blocking.',
+      'AI providers unreachable — used local keyword heuristics. Configure an LLM provider for smarter blocking.',
     source: 'fallback',
     keywords: heur.matchedKeywords,
   };
-  // Under strict mode we can still block obvious distractions offline.
-  if (settings.strictness === 'strict' && heur.matchedKeywords.length === 0) {
+  if (sessionActive && settings.strictness === 'strict' && heur.matchedKeywords.length === 0) {
     const domain = domainOf(ctx.url);
     if (DISTRACTION_DOMAINS.some((d) => domain.includes(d.split('/')[0]))) {
       fallback.verdict = 'BLOCKED';
@@ -150,11 +236,17 @@ async function maybeExpandCustomTopics(): Promise<void> {
   expansionInFlight = true;
   try {
     const settings = await getSettings();
-    if (!settings.customTopics.length) return;
-    const fp = topicsFingerprint(settings.customTopics);
+    const session = await getSession();
+    const topics = effectiveSessionTopics(
+      session?.mode,
+      session?.topics,
+      settings.customTopics,
+    );
+    if (!topics.length) return;
+    const fp = topicsFingerprint(topics);
     const res = await chrome.storage.local.get(EXPANSION_KEY);
-    if (res[EXPANSION_KEY] === fp) return; // already expanded for these topics
-    const learned = await expandCustomTopics();
+    if (res[EXPANSION_KEY] === fp) return;
+    const learned = await expandCustomTopics(topics);
     if (learned > 0) {
       await chrome.storage.local.set({ [EXPANSION_KEY]: fp });
     }
@@ -166,76 +258,38 @@ async function maybeExpandCustomTopics(): Promise<void> {
 }
 
 /**
- * When the LLM is reachable, expand user custom topics into concrete study
- * keywords stored locally — keeps the extension useful offline afterwards.
+ * Ask the configured LLM provider(s) for study keywords related to the given
+ * topics and store them locally for offline/rate-limit resilience.
+ * Providers are tried in auto order (Gemini → OpenAI → Anthropic → Ollama).
  */
-export async function expandCustomTopics(): Promise<number> {
+export async function expandCustomTopics(topics?: string[]): Promise<number> {
   const settings = await getSettings();
-  if (!settings.customTopics.length) return 0;
+  const session = await getSession();
+  const list =
+    topics ??
+    effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics);
+  if (!list.length) return 0;
 
-  const prompt = `List up to 40 short keywords or search phrases (1-4 words each) that a student would search while studying these topics. Reply with JSON only: {"keywords": ["..."]}\n\nTopics:\n${settings.customTopics
+  const prompt = `List up to 40 short keywords or search phrases (1-4 words each) that a student would search while studying these topics. Reply with JSON only: {"keywords": ["..."]}\n\nTopics:\n${list
     .map((t) => `- ${t}`)
     .join('\n')}`;
 
-  // Gemini is primary; Ollama is the optional local fallback. Each provider
-  // is tried independently so one failing doesn't block the other.
-  const attempts: { name: 'gemini' | 'ollama'; run: () => Promise<string> }[] = [];
+  const order: ConcreteProvider[] =
+    settings.provider === 'auto'
+      ? (['gemini', 'openai', 'anthropic', 'ollama'] as ConcreteProvider[])
+      : [settings.provider as ConcreteProvider];
 
-  if (settings.geminiApiKey && settings.provider !== 'ollama') {
-    attempts.push({
-      name: 'gemini',
-      run: async () => {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-            settings.geminiModel,
-          )}:generateContent`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': settings.geminiApiKey,
-            },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.3, responseMimeType: 'application/json' },
-            }),
-          },
-        );
-        if (!res.ok) throw new Error(`gemini HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          candidates?: { content?: { parts?: { text?: string }[] } }[];
-        };
-        return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-      },
-    });
-  }
+  const hasKey: Record<ConcreteProvider, boolean> = {
+    gemini: !!settings.geminiApiKey,
+    openai: !!settings.openaiApiKey,
+    anthropic: !!settings.anthropicApiKey,
+    ollama: true,
+  };
 
-  if (settings.provider !== 'gemini') {
-    attempts.push({
-      name: 'ollama',
-      run: async () => {
-        const base = settings.ollamaBaseUrl.replace(/\/+$/, '');
-        const res = await fetch(`${base}/api/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: settings.ollamaModel,
-            stream: false,
-            format: 'json',
-            messages: [{ role: 'user', content: prompt }],
-            options: { temperature: 0.3, num_predict: 500 },
-          }),
-        });
-        if (!res.ok) throw new Error(`ollama HTTP ${res.status}`);
-        const data = (await res.json()) as { message?: { content?: string } };
-        return data.message?.content ?? '';
-      },
-    });
-  }
-
-  for (const attempt of attempts) {
+  for (const p of order) {
+    if (p !== 'ollama' && !hasKey[p]) continue;
     try {
-      const text = await attempt.run();
+      const text = await generateText(p, settings, prompt, 500);
       const match = text.match(/\{[\s\S]*\}/);
       if (!match) continue;
       const parsed = JSON.parse(match[0]) as { keywords?: unknown };
@@ -259,13 +313,7 @@ export async function recordOverride(
   title: string,
   sentence: string,
 ): Promise<void> {
-  const domain = (() => {
-    try {
-      return new URL(url).hostname;
-    } catch {
-      return '';
-    }
-  })();
+  const domain = domainOf(url);
   await db.slices.add({
     timestamp: Date.now(),
     durationSeconds: 0,

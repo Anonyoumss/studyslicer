@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <clipPath id="prism">
+      <polygon points="64,26 100,47 100,81 64,102 28,81 28,47"/>
+    </clipPath>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="#4A3B78"/>
+  <g clip-path="url(#prism)">
+    <rect x="28" y="26" width="24" height="80" fill="#EADDFF"/>
+    <rect x="52" y="26" width="24" height="80" fill="#D0BCFF"/>
+    <rect x="76" y="26" width="24" height="80" fill="#FFFFFF"/>
+  </g>
+  <polygon points="64,26 100,47 100,81 64,102 28,81 28,47" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="88" cy="38" r="7" fill="#FFB59E"/>
+</svg>

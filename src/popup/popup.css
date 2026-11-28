@@ -194,3 +194,59 @@ body {
 .popup-footer button {
   width: 100%;
 }
+
+/* Session mode grid */
+.mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border: none;
+  border-radius: var(--shape-squircle);
+  background: var(--md-surface-container-high, #ece6f0);
+  color: var(--md-on-surface-variant, #49454f);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn.active {
+  background: var(--md-primary, #6750a4);
+  color: var(--md-on-primary, #ffffff);
+}
+
+.mode-btn:not(.active):hover {
+  background: var(--md-secondary-container, #e8def8);
+  color: var(--md-on-secondary-container, #4a4458);
+}
+
+.mode-btn.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.session-locked-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--md-on-surface-variant, #49454f);
+  margin: 12px 4px 0;
+  text-align: center;
+}
+
+.session-topics {
+  color: var(--md-primary, #6750a4);
+  font-weight: 600;
+}

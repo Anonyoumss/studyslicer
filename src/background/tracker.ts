@@ -1,15 +1,17 @@
-import { db } from '../shared/db';
-import { extractSearchQuery } from '../shared/knowledge';
+import { db, startOfDay } from '../shared/db';
 import { classify } from '../shared/classifier';
-import { getSession } from '../shared/settings';
+import { extractSearchQuery } from '../shared/knowledge';
+import { getLlmStatus, getSession, setLiveSummary } from '../shared/settings';
 import type {
   Category,
-  FocusMode,
+  LiveSummary,
   PageContext,
+  SessionMode,
   VerdictResult,
 } from '../shared/types';
 
 const TICK_MS = 30_000;
+const ACTIVITY_WINDOW_MS = 45_000;
 
 interface TrackedTab {
   tabId: number;
@@ -19,25 +21,41 @@ interface TrackedTab {
   query?: string;
   engine?: string;
   domain: string;
-  sliceStart: number; // ms epoch of current slice start
-  accumulatedMs: number; // ms banked for current url+verdict
+  sliceStart: number;
+  accumulatedMs: number;
   lastTick: number;
   verdict?: VerdictResult;
-  sliceId?: number; // Dexie row id of the open slice
+  sliceId?: number;
 }
 
-const tracked = new Map<number, TrackedTab>(); // tabId → state
+const tracked = new Map<number, TrackedTab>();
 const lastVerdicts = new Map<number, VerdictResult>();
+const lastActivity = new Map<number, number>(); // tabId → last user-activity ts
 let systemIdle = false;
+let focusedWindowId: number = chrome.windows.WINDOW_ID_NONE;
 let lastTickAt = Date.now();
 
 function isHttpUrl(url: string | undefined): url is string {
   return !!url && (url.startsWith('http://') || url.startsWith('https://'));
 }
 
-async function activeTabIds(): Promise<Set<number>> {
+/** Active tabs: tabId → windowId. */
+async function activeTabs(): Promise<Map<number, number>> {
   const tabs = await chrome.tabs.query({ active: true });
-  return new Set(tabs.map((t) => t.id).filter((id): id is number => id !== undefined));
+  const out = new Map<number, number>();
+  for (const t of tabs) {
+    if (t.id !== undefined) out.set(t.id, t.windowId);
+  }
+  return out;
+}
+
+/** Real user activity reported by the content script (input or playing video). */
+export function noteActivity(tabId: number): void {
+  lastActivity.set(tabId, Date.now());
+}
+
+export function setFocusedWindow(windowId: number): void {
+  focusedWindowId = windowId;
 }
 
 /** Persist the currently-open slice row (create or update). */
@@ -53,7 +71,7 @@ async function persistSlice(tab: TrackedTab): Promise<void> {
     category: tab.verdict?.category ?? ('Uncategorized' as Category),
     verdict: tab.verdict?.verdict ?? ('ALLOWED' as const),
     aiReason: tab.verdict?.reason ?? '',
-    focusMode: (focus?.mode ?? null) as FocusMode | null,
+    focusMode: (focus?.mode ?? null) as SessionMode | null,
   };
   if (tab.sliceId !== undefined) {
     await db.slices.update(tab.sliceId, data);
@@ -67,32 +85,41 @@ async function closeSlice(tab: TrackedTab): Promise<void> {
   await persistSlice(tab);
 }
 
-/** Called on every 30s alarm tick. */
+function countsTowardStudy(tab: TrackedTab, windowId: number | undefined, now: number): boolean {
+  if (focusedWindowId === chrome.windows.WINDOW_ID_NONE) return false;
+  if (windowId !== focusedWindowId) return false;
+  if (systemIdle) return false;
+  // Only ALLOWED pages count as study time.
+  if (tab.verdict?.verdict !== 'ALLOWED') return false;
+  // Real engagement: input or playing video within the last 45 s.
+  const last = lastActivity.get(tab.tabId) ?? tab.lastTick;
+  return now - last < ACTIVITY_WINDOW_MS;
+}
+
+/** Called on every alarm tick. */
 export async function tick(): Promise<void> {
   const now = Date.now();
-  const dt = Math.min(now - lastTickAt, TICK_MS * 2); // cap at 60s to survive SW sleeps
+  const dt = Math.min(now - lastTickAt, TICK_MS * 2);
   lastTickAt = now;
 
-  const activeIds = await activeTabIds();
+  const active = await activeTabs();
   const focus = await getSession();
 
   for (const tab of tracked.values()) {
-    const isActive = activeIds.has(tab.tabId);
-    const counts = isActive && !systemIdle && focus !== null;
-    if (counts) {
+    const windowId = active.get(tab.tabId);
+    const isActiveTab = windowId !== undefined;
+    if (isActiveTab && focus !== null && countsTowardStudy(tab, windowId, now)) {
       tab.accumulatedMs += dt;
       tab.lastTick = now;
       await persistSlice(tab);
     }
   }
+
+  await updateLiveSummary();
 }
 
 export function markIdle(idle: boolean): void {
   systemIdle = idle;
-}
-
-export function isSystemIdle(): boolean {
-  return systemIdle;
 }
 
 /** Start tracking a tab (or reset tracking after navigation). */
@@ -116,9 +143,17 @@ export async function trackNavigation(tabId: number, url: string, title?: string
   const domain = u.hostname.replace(/^www\./, '');
   const search = extractSearchQuery(url);
 
+  let windowId = -1;
+  try {
+    const t = await chrome.tabs.get(tabId);
+    windowId = t.windowId;
+  } catch {
+    /* tab may be gone */
+  }
+
   const tab: TrackedTab = {
     tabId,
-    windowId: -1,
+    windowId,
     url,
     title: title ?? '',
     query: search?.query,
@@ -130,8 +165,8 @@ export async function trackNavigation(tabId: number, url: string, title?: string
     sliceId: undefined,
   };
   tracked.set(tabId, tab);
+  lastActivity.set(tabId, Date.now()); // page load counts as initial activity
 
-  // Log the search event itself.
   if (search) {
     await db.searches.add({
       timestamp: Date.now(),
@@ -142,12 +177,11 @@ export async function trackNavigation(tabId: number, url: string, title?: string
     });
   }
 
-  // Classify the destination page in the background.
   const ctx: PageContext = {
     url,
     title: title ?? '',
     query: search?.query,
-    snippet: '', // content script will provide a richer snippet; heuristics still work
+    snippet: '',
     engine: search?.engine,
   };
   void enrichAndClassify(tabId, tab, ctx);
@@ -158,12 +192,11 @@ async function enrichAndClassify(
   tab: TrackedTab,
   ctx: PageContext,
 ): Promise<void> {
-  // Prefer the richer context gathered by the content script.
   try {
     const response = (await chrome.tabs.sendMessage(tabId, {
       type: 'GET_PAGE_CONTEXT',
     })) as PageContext | undefined;
-    if (response?.url === tab.url || (response && response.url === ctx.url)) {
+    if (response && response.url === ctx.url) {
       ctx.title = response.title || ctx.title;
       ctx.snippet = response.snippet || ctx.snippet;
       ctx.query = response.query ?? ctx.query;
@@ -176,6 +209,7 @@ async function enrichAndClassify(
   const verdict = await classify(ctx);
   tab.verdict = verdict;
   lastVerdicts.set(tabId, verdict);
+  void updateLiveSummary();
 
   const session = await getSession();
   if (session && verdict.verdict === 'BLOCKED') {
@@ -209,6 +243,7 @@ export async function classifyFromContent(ctx: PageContext, tabId: number): Prom
     tab.verdict = verdict;
     tab.title = ctx.title || tab.title;
   }
+  void updateLiveSummary();
   return verdict;
 }
 
@@ -219,11 +254,7 @@ export async function handleTabRemoved(tabId: number): Promise<void> {
     tracked.delete(tabId);
   }
   lastVerdicts.delete(tabId);
-}
-
-export async function handleTabActivated(tabId: number): Promise<void> {
-  // Nothing special needed — tick() checks chrome.tabs.query({active:true}).
-  void tabId;
+  lastActivity.delete(tabId);
 }
 
 /** Rehydrate tracking for tabs that already exist when the SW starts. */
@@ -250,8 +281,43 @@ export async function rehydrate(): Promise<void> {
         sliceStart: Date.now(),
         accumulatedMs: 0,
         lastTick: Date.now(),
+        sliceId: undefined,
       });
+      lastActivity.set(t.id, Date.now());
     }
   }
 }
+
+// ── Live summary (chrome.storage.local → instant popup) ────────────────────
+
+export async function updateLiveSummary(): Promise<void> {
+  try {
+    const [session, llmStatus, slices, searches] = await Promise.all([
+      getSession(),
+      getLlmStatus(),
+      db.slices.where('timestamp').aboveOrEqual(startOfDay()).toArray(),
+      db.searches.where('timestamp').aboveOrEqual(startOfDay()).count(),
+    ]);
+    const summary: LiveSummary = {
+      session,
+      elapsedSeconds: session ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000)) : 0,
+      todayStats: {
+        searches,
+        blocked: slices.filter((s) => s.verdict === 'BLOCKED').length,
+        allowedSeconds: slices
+          .filter((s) => s.verdict === 'ALLOWED')
+          .reduce((a, s) => a + s.durationSeconds, 0),
+        blockedSeconds: slices
+          .filter((s) => s.verdict === 'BLOCKED')
+          .reduce((a, s) => a + s.durationSeconds, 0),
+      },
+      llmStatus,
+      updatedAt: Date.now(),
+    };
+    await setLiveSummary(summary);
+  } catch {
+    /* storage may be unavailable during teardown */
+  }
+}
+
 export { TICK_MS };

@@ -1,37 +1,83 @@
 import { gatherPageContext } from './pageContext';
 import { hideOverlay, isOverlayMounted, mountOverlay } from './overlay';
-import type { Category, PageContext } from '../shared/types';
+import { AI_CHAT_HOSTS } from '../shared/knowledge';
+import type { Category, PageContext, SessionMode } from '../shared/types';
 
-interface BlockMsg {
-  type: 'SHOW_BLOCK' | 'HIDE_BLOCK';
-  tabId: number;
-  reason?: string;
-  category?: Category;
+interface ClassifyResponse {
+  ok: boolean;
+  verdict?: { verdict: string; reason: string; category: Category };
+  sessionActive?: boolean;
 }
 
-interface EvalMsg {
-  type: 'EVAL_PAGE';
-  tabId: number;
+// ── Session state (cached from chrome.storage for instant decisions) ────────
+
+let sessionActive = false;
+let sessionMode: SessionMode | null = null;
+
+async function refreshSessionState(): Promise<void> {
+  try {
+    const res = await chrome.storage.local.get('focusSession');
+    const s = res.focusSession as { mode?: SessionMode } | undefined;
+    sessionActive = !!s?.mode;
+    sessionMode = s?.mode ?? null;
+  } catch {
+    sessionActive = false;
+  }
+}
+void refreshSessionState();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.focusSession) void refreshSessionState();
+});
+
+// ── Subtle "scanning" badge (pre-screen curtain) ────────────────────────────
+
+let badgeEl: HTMLDivElement | null = null;
+
+function showScanBadge(): void {
+  if (!sessionActive || badgeEl || document.getElementById('studyslicer-scan-badge')) return;
+  badgeEl = document.createElement('div');
+  badgeEl.id = 'studyslicer-scan-badge';
+  badgeEl.style.cssText =
+    'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483646;' +
+    'display:flex;align-items:center;gap:8px;padding:6px 16px;border-radius:9999px;' +
+    'background:rgba(20,18,24,0.82);color:#e8def8;font:600 12px/1 "Plus Jakarta Sans",system-ui,sans-serif;' +
+    'letter-spacing:0.4px;backdrop-filter:blur(8px);pointer-events:none;' +
+    'box-shadow:0 4px 14px rgba(0,0,0,0.25);opacity:0;transition:opacity .18s ease;';
+  badgeEl.innerHTML =
+    '<span style="width:8px;height:8px;border-radius:50%;background:#D0BCFF;animation:sspulse 1s infinite"></span>' +
+    'StudySlicer is scanning this page…';
+  const style = document.createElement('style');
+  style.textContent =
+    '@keyframes sspulse{0%,100%{opacity:1}50%{opacity:.25}}';
+  badgeEl.appendChild(style);
+  (document.body ?? document.documentElement).appendChild(badgeEl);
+  requestAnimationFrame(() => {
+    if (badgeEl) badgeEl.style.opacity = '1';
+  });
 }
 
-interface GetCtxMsg {
-  type: 'GET_PAGE_CONTEXT';
+function hideScanBadge(): void {
+  if (!badgeEl) return;
+  badgeEl.style.opacity = '0';
+  const el = badgeEl;
+  badgeEl = null;
+  setTimeout(() => el.remove(), 220);
 }
 
-let lastUrl = location.href;
+// ── Classification ──────────────────────────────────────────────────────────
 
 async function evaluateAndMaybeBlock(): Promise<void> {
   const ctx = gatherPageContext();
+  // YouTube watch pages: wait for real metadata before classifying (handled
+  // by the caller delay — see youtubeReady below).
+  showScanBadge();
   try {
     const res = (await chrome.runtime.sendMessage({
       type: 'CLASSIFY',
       ctx,
-    })) as {
-      ok: boolean;
-      verdict?: { verdict: string; reason: string; category: Category };
-      sessionActive?: boolean;
-    };
+    })) as ClassifyResponse;
 
+    hideScanBadge();
     if (!res.ok || !res.verdict) return;
 
     if (res.verdict.verdict === 'BLOCKED' && res.sessionActive) {
@@ -40,49 +86,245 @@ async function evaluateAndMaybeBlock(): Promise<void> {
       hideOverlay();
     }
   } catch {
+    hideScanBadge();
     // Service worker asleep or extension reloading — ignore.
   }
 }
 
-// Listen for background push messages (SPA navigations, re-checks).
+/** Intercepted AI-chatbot prompt → classify it like a search query. */
+async function evaluateChatPrompt(prompt: string): Promise<void> {
+  const clean = prompt.trim();
+  if (clean.length < 3) return;
+  const ctx: PageContext = {
+    url: location.href,
+    title: document.title,
+    query: clean.slice(0, 300),
+    snippet: clean.slice(0, 300),
+    kind: 'chat-prompt',
+  };
+  try {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'CLASSIFY',
+      ctx,
+    })) as ClassifyResponse;
+    if (!res.ok || !res.verdict) return;
+    if (res.verdict.verdict === 'BLOCKED' && res.sessionActive) {
+      await mountOverlay(
+        `AI chat prompt flagged: "${clean.slice(0, 80)}${clean.length > 80 ? '…' : ''}" — ${res.verdict.reason}`,
+        res.verdict.category,
+      );
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── YouTube: wait for real video metadata, never stale titles ───────────────
+
+function isYouTubeWatch(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.hostname.includes('youtube.com') && u.pathname === '/watch';
+  } catch {
+    return false;
+  }
+}
+
+function youtubeMetaReady(): boolean {
+  // Real metadata lives in ytd-watch-metadata / h1 title renderers.
+  const h1 = document.querySelector(
+    'ytd-watch-metadata h1, h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata',
+  );
+  if (h1 && (h1.textContent ?? '').trim().length > 3) return true;
+  // Fallback: title contains " - YouTube" AND isn't just the channel name.
+  const t = document.title ?? '';
+  return t.includes(' - YouTube') && t.length > 15;
+}
+
+async function waitForYouTubeMeta(maxMs = 5000): Promise<void> {
+  const start = Date.now();
+  let lastTitle = document.title;
+  let stableSince = Date.now();
+  while (Date.now() - start < maxMs) {
+    if (youtubeMetaReady()) {
+      // Title must be stable for ~700ms to avoid classifying mid-navigation.
+      if (document.title !== lastTitle) {
+        lastTitle = document.title;
+        stableSince = Date.now();
+      } else if (Date.now() - stableSince > 700) {
+        return;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+// ── AI chatbot prompt interception ──────────────────────────────────────────
+
+function isAiChatHost(): boolean {
+  return AI_CHAT_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
+}
+
+function extractChatPrompt(): string {
+  // Prefer the editable the user just submitted from.
+  const active = document.activeElement as HTMLElement | null;
+  const editable =
+    (active?.matches('textarea, [contenteditable="true"]') ? active : null) ??
+    document.querySelector('textarea, [contenteditable="true"]');
+  if (editable) {
+    const text =
+      editable instanceof HTMLTextAreaElement
+        ? editable.value
+        : (editable as HTMLElement).innerText;
+    if (text.trim()) return text.trim();
+  }
+  // Fallback: last user-role message bubble.
+  const bubble = document.querySelector(
+    '[data-message-author-role="user"], [class*="user-message"], [class*="message-user"], [class*="human"]',
+  );
+  return (bubble?.textContent ?? '').trim();
+}
+
+let chatPromptTimer: ReturnType<typeof setTimeout> | undefined;
+function onPossiblePromptSubmit(): void {
+  clearTimeout(chatPromptTimer);
+  chatPromptTimer = setTimeout(() => {
+    const prompt = extractChatPrompt();
+    if (prompt) void evaluateChatPrompt(prompt);
+  }, 400);
+}
+
+function attachChatObservers(): void {
+  if (!isAiChatHost()) return;
+
+  // Enter key in editable fields.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        const t = e.target as HTMLElement;
+        if (t.matches('textarea, [contenteditable="true"], input[type="text"]')) {
+          onPossiblePromptSubmit();
+        }
+      }
+    },
+    true,
+  );
+
+  // Send-button clicks (broad heuristic selectors).
+  document.addEventListener(
+    'click',
+    (e) => {
+      const el = e.target as HTMLElement;
+      const btn = el.closest?.('button, [role="button"]');
+      if (!btn) return;
+      const label = `${btn.getAttribute('aria-label') ?? ''} ${btn.className ?? ''} ${btn.textContent ?? ''}`;
+      if (/send|submit/i.test(label)) onPossiblePromptSubmit();
+    },
+    true,
+  );
+
+  // MutationObserver on chat title changes → re-evaluate page context.
+  let titleTimer: ReturnType<typeof setTimeout> | undefined;
+  const obs = new MutationObserver(() => {
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(() => {
+      if (location.href !== lastUrl) return;
+      void evaluateAndMaybeBlock();
+    }, 1500);
+  });
+  obs.observe(document.head, { childList: true, subtree: true, characterData: true });
+  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+
+// ── Activity reporting (real engagement for the study timer) ────────────────
+
+let lastPing = 0;
+function pingActivity(kind: 'input' | 'video' = 'input'): void {
+  if (!sessionActive) return;
+  const now = Date.now();
+  if (now - lastPing < 10_000) return; // throttle: max 1 ping / 10 s
+  lastPing = now;
+  void chrome.runtime.sendMessage({ type: 'ACTIVITY', kind }).catch(() => {});
+}
+
+function attachActivityListeners(): void {
+  const events: (keyof WindowEventMap)[] = [
+    'mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'wheel',
+  ];
+  for (const ev of events) {
+    window.addEventListener(ev, () => pingActivity('input'), { passive: true });
+  }
+
+  // Playing <video> on an allowed page counts as engagement.
+  setInterval(() => {
+    if (!sessionActive) return;
+    const vids = document.querySelectorAll('video');
+    for (const v of vids) {
+      if (!v.paused && v.currentTime > 0) {
+        pingActivity('video');
+        break;
+      }
+    }
+  }, 15_000);
+}
+
+// ── Message listener (background push) ──────────────────────────────────────
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  const m = msg as BlockMsg | EvalMsg | GetCtxMsg;
+  const m = msg as
+    | { type: 'SHOW_BLOCK' | 'HIDE_BLOCK' | 'EVAL_PAGE'; tabId: number; reason?: string; category?: Category }
+    | { type: 'GET_PAGE_CONTEXT' };
 
   if (m.type === 'GET_PAGE_CONTEXT') {
     sendResponse(gatherPageContext());
     return false;
   }
-
   if (m.type === 'EVAL_PAGE') {
-    void evaluateAndMaybeBlock();
+    void (async () => {
+      if (isYouTubeWatch(location.href)) await waitForYouTubeMeta();
+      await evaluateAndMaybeBlock();
+    })();
     return false;
   }
-
   if (m.type === 'SHOW_BLOCK') {
-    const b = m as BlockMsg;
+    const b = m as { reason?: string; category?: Category };
     void mountOverlay(b.reason ?? 'Blocked by StudySlicer.', b.category ?? 'Distraction');
     return false;
   }
-
   if (m.type === 'HIDE_BLOCK') {
     hideOverlay();
+    hideScanBadge();
     return false;
   }
-
   return false;
 });
 
-// Initial evaluation once the DOM is ready.
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => void evaluateAndMaybeBlock(), {
-    once: true,
-  });
-} else {
-  // Small delay so the page has rendered some content for the snippet.
-  setTimeout(() => void evaluateAndMaybeBlock(), 800);
+// ── Boot ────────────────────────────────────────────────────────────────────
+
+let lastUrl = location.href;
+
+async function initialEval(): Promise<void> {
+  await refreshSessionState();
+  if (isYouTubeWatch(location.href)) {
+    await waitForYouTubeMeta();
+  } else {
+    // Small delay so the page renders some content for the snippet.
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  await evaluateAndMaybeBlock();
 }
 
-// SPA navigations: re-check when the URL changes without a full reload.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => void initialEval(), { once: true });
+} else {
+  void initialEval();
+}
+
+attachChatObservers();
+attachActivityListeners();
+
+// SPA navigations.
 const origPush = history.pushState.bind(history);
 const origReplace = history.replaceState.bind(history);
 history.pushState = function (...args) {
@@ -102,6 +344,10 @@ function onUrlMaybeChanged(): void {
   clearTimeout(navTimer);
   navTimer = setTimeout(() => {
     if (isOverlayMounted()) hideOverlay();
-    void evaluateAndMaybeBlock();
+    hideScanBadge();
+    void (async () => {
+      if (isYouTubeWatch(location.href)) await waitForYouTubeMeta();
+      await evaluateAndMaybeBlock();
+    })();
   }, 600);
 }

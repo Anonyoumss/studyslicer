@@ -33,12 +33,73 @@ export const STRONG_ALLOW_PATTERNS: { pattern: RegExp; category: import('./types
   { pattern: /wikipedia\.org\/(wiki\/)?(Mathematics|Algebra|Geometry|Probability|Statistics|Grammar|Vocabulary)/i, category: 'Uncategorized' },
 ];
 
-// Domains that are almost always distractions during study sessions.
+// Social / utility domains that must be evaluated against the ACTIVE session
+// topics — never silently allowed while a focus session runs.
+export const SOCIAL_DISTRACTION_DOMAINS = [
+  'discord.com', 'discordapp.com', 'mail.google.com', 'gmail.com',
+  'outlook.live.com', 'outlook.office.com', 'teams.microsoft.com',
+  'slack.com', 'web.whatsapp.com', 'whatsapp.com', 'telegram.org',
+  'messenger.com', 'instagram.com', 'facebook.com', 'fb.com',
+  'twitter.com', 'x.com', 'tiktok.com', 'snapchat.com', 'pinterest.com',
+  '9gag.com', 'imgur.com',
+];
+
+// Broader distraction set (includes media/entertainment).
 export const DISTRACTION_DOMAINS = [
-  'youtube.com/watch', 'netflix.com', 'twitch.tv', 'tiktok.com',
-  'instagram.com', 'facebook.com', 'twitter.com', 'x.com',
-  'reddit.com', '9gag.com', 'imgur.com', 'spotify.com',
-  'tiktok.com', 'snapchat.com', 'discord.com/channels', 'web.whatsapp.com',
+  'youtube.com/watch', 'netflix.com', 'twitch.tv',
+  'reddit.com', 'spotify.com',
+  ...SOCIAL_DISTRACTION_DOMAINS,
+];
+
+// AI chatbot hosts — prompts are intercepted and classified on submit.
+export const AI_CHAT_HOSTS = [
+  'gemini.google.com',
+  'chatgpt.com',
+  'chat.openai.com',
+  'claude.ai',
+  'copilot.microsoft.com',
+  'perplexity.ai',
+  'poe.com',
+  'character.ai',
+];
+
+// Built-in "Always Allowed" presets — toggleable in Settings.
+export interface AllowPreset {
+  id: string;
+  label: string;
+  description: string;
+  domains: string[];
+}
+
+export const ALLOW_PRESETS: AllowPreset[] = [
+  {
+    id: 'pomodoro',
+    label: 'Pomodoro timers',
+    description: 'pomofocus.io, marinara.timer.pro, vclock',
+    domains: ['pomofocus.io', 'marinara.timer.pro', 'vclock.jp', 'tomato.timer.rocks'],
+  },
+  {
+    id: 'calc',
+    label: 'Calculators & graphing',
+    description: 'Desmos, calculator.net, Wolfram|Alpha',
+    domains: ['desmos.com', 'calculator.net', 'web2.0calc.com', 'wolframalpha.com', 'symbolab.com'],
+  },
+  {
+    id: 'dict',
+    label: 'Dictionary & translator',
+    description: 'Merriam-Webster, dict.cc, Google Translate, Linguee',
+    domains: ['merriam-webster.com', 'dict.cc', 'translate.google.com', 'linguee.com', 'cambridge.org'],
+  },
+  {
+    id: 'exam',
+    label: 'Official exam portals',
+    description: 'College Board, Qudrat, NUST, ETS',
+    domains: [
+      'collegeboard.org', 'bluebook.collegeboard.com', 'bluebook.collegeboard.org',
+      'qudrat.com', 'pencil.me', 'ilmguru.com', 'greens.edu.pk',
+      'nust.edu.pk', 'nts.org.pk', 'ets.org', 'khanacademy.org',
+    ],
+  },
 ];
 
 // Search engines we parse queries from.
@@ -84,6 +145,49 @@ export function extractSearchQuery(url: string): { engine: string; query: string
     }
   }
   return null;
+}
+
+// ── Session presets & topic resolution ──────────────────────────────────────
+
+import type { SessionMode } from './types';
+
+export const MODE_LABELS: Record<SessionMode, string> = {
+  sat: 'SAT',
+  gat: 'GAT (Qudrat)',
+  both: 'SAT + GAT',
+  custom: 'Custom Session',
+};
+
+const PRESET_TOPICS: Record<Exclude<SessionMode, 'custom'>, string[]> = {
+  sat: ['SAT Math', 'SAT Reading and Writing', 'Digital SAT practice', 'College Board'],
+  gat: ['GAT Quantitative', 'GAT Verbal', 'Qudrat', 'Qiyas', 'ETS practice'],
+  both: ['SAT Math', 'SAT Reading and Writing', 'GAT Quantitative', 'GAT Verbal', 'Qudrat', 'Qiyas'],
+};
+
+/** Topics the active session cares about (for the LLM judge + heuristics). */
+export function effectiveSessionTopics(
+  mode: SessionMode | null | undefined,
+  sessionTopics: string[] | undefined,
+  settingsTopics: string[],
+): string[] {
+  if (!mode) return settingsTopics;
+  if (mode === 'custom') {
+    const t = sessionTopics?.length ? sessionTopics : settingsTopics;
+    return t.length ? t : ['SAT', 'GAT'];
+  }
+  return [...PRESET_TOPICS[mode], ...settingsTopics];
+}
+
+/** Flatten enabled preset allowlists + user domains into one domain list. */
+export function effectiveAllowedDomains(
+  presetIds: string[],
+  userDomains: string[],
+): string[] {
+  const out = [...userDomains];
+  for (const p of ALLOW_PRESETS) {
+    if (presetIds.includes(p.id)) out.push(...p.domains);
+  }
+  return out;
 }
 
 // System prompt for the LLM judge.

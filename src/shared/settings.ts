@@ -1,15 +1,20 @@
-import type { FocusSession, LlmStatus, Settings } from './types';
+import type { FocusSession, LiveSummary, LlmStatus, Settings } from './types';
 
 export const DEFAULT_SETTINGS: Settings = {
   provider: 'auto',
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.8-flash',
+  openaiApiKey: '',
+  openaiModel: 'gpt-5.4-mini',
+  anthropicApiKey: '',
+  anthropicModel: 'claude-sonnet-5-5',
   ollamaBaseUrl: 'http://localhost:11434',
   ollamaModel: 'llama3.2',
   seedColor: '#6750A4',
   strictness: 'balanced',
   customTopics: [],
   allowedDomains: [],
+  presetAllowlist: ['pomodoro', 'calc', 'dict', 'exam'],
   darkMode: 'system',
 };
 
@@ -17,6 +22,7 @@ const SETTINGS_KEY = 'settings';
 const SESSION_KEY = 'focusSession';
 const LLM_STATUS_KEY = 'llmStatus';
 const TEMP_PASSES_KEY = 'tempPasses';
+const LIVE_SUMMARY_KEY = 'liveSummary';
 
 export async function getSettings(): Promise<Settings> {
   const res = await chrome.storage.local.get(SETTINGS_KEY);
@@ -38,6 +44,17 @@ export async function getSession(): Promise<FocusSession | null> {
 export async function setSession(session: FocusSession | null): Promise<void> {
   if (session) await chrome.storage.local.set({ [SESSION_KEY]: session });
   else await chrome.storage.local.remove(SESSION_KEY);
+}
+
+// ── Live summary (instant popup paint) ─────────────────────────────────────
+
+export async function getLiveSummary(): Promise<LiveSummary | null> {
+  const res = await chrome.storage.local.get(LIVE_SUMMARY_KEY);
+  return (res[LIVE_SUMMARY_KEY] as LiveSummary | undefined) ?? null;
+}
+
+export async function setLiveSummary(summary: LiveSummary): Promise<void> {
+  await chrome.storage.local.set({ [LIVE_SUMMARY_KEY]: summary });
 }
 
 export async function getLlmStatus(): Promise<LlmStatus> {
