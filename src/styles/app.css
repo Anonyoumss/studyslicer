@@ -1,0 +1,241 @@
+/* Shared M3 Expressive design tokens & component styles for extension pages. */
+/* Color values come from --md-* custom properties set by applyTheme(). */
+
+:root {
+  --shape-card: 28px;
+  --shape-squircle: 20px;
+  --shape-pill: 9999px;
+  --font-display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Roboto Flex Variable', 'Roboto Flex', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--md-surface, #fef7ff);
+  color: var(--md-on-surface, #1d1b20);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.3px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ── Cards & surfaces (tonal elevation, no borders) ─────────────────────── */
+
+.card {
+  background: var(--md-surface-container-low, #f7f2fa);
+  border-radius: var(--shape-card);
+  padding: 20px;
+}
+
+.card-high {
+  background: var(--md-surface-container-high, #ece6f0);
+  border-radius: var(--shape-card);
+  padding: 20px;
+}
+
+.card-lowest {
+  background: var(--md-surface-container-lowest, #ffffff);
+  border-radius: var(--shape-squircle);
+  padding: 16px;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+  border-radius: var(--shape-pill);
+  padding: 10px 20px;
+  transition: filter 0.15s ease, transform 0.1s ease;
+  user-select: none;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--md-primary, #6750a4);
+  color: var(--md-on-primary, #ffffff);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.btn-tonal {
+  background: var(--md-secondary-container, #e8def8);
+  color: var(--md-on-secondary-container, #4a4458);
+}
+
+.btn-tonal:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--md-primary, #6750a4);
+  box-shadow: inset 0 0 0 1.5px var(--md-outline, #79747e);
+}
+
+.btn-danger {
+  background: var(--md-error-container, #f9dedc);
+  color: var(--md-on-error-container, #410e0b);
+}
+
+/* ── Chips / pills ───────────────────────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  border-radius: var(--shape-pill);
+  padding: 5px 12px;
+}
+
+.chip-allowed {
+  background: var(--md-tertiary-container, #ffd9e2);
+  color: var(--md-on-tertiary-container, #31111d);
+}
+
+.chip-blocked {
+  background: var(--md-error-container, #f9dedc);
+  color: var(--md-on-error-container, #410e0b);
+}
+
+.chip-neutral {
+  background: var(--md-surface-container-highest, #e6e0e9);
+  color: var(--md-on-surface-variant, #49454f);
+}
+
+.chip-primary {
+  background: var(--md-primary-container, #eaddff);
+  color: var(--md-on-primary-container, #21005d);
+}
+
+/* ── Form controls ───────────────────────────────────────────────────────── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.field label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--md-on-surface-variant, #49454f);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  border: 1.5px solid var(--md-outline, #79747e);
+  border-radius: var(--shape-squircle);
+  background: var(--md-surface-container-lowest, #ffffff);
+  color: var(--md-on-surface, #1d1b20);
+  font-family: var(--font-body);
+  font-size: 14px;
+  padding: 10px 14px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: var(--md-primary, #6750a4);
+  border-width: 2px;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 80px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* ── Misc ────────────────────────────────────────────────────────────────── */
+
+.divider {
+  height: 1px;
+  background: var(--md-outline-variant, #cac4d0);
+  opacity: 0.5;
+  margin: 16px 0;
+}
+
+.muted {
+  color: var(--md-on-surface-variant, #49454f);
+}
+
+.pill-segmented {
+  display: flex;
+  background: var(--md-surface-container-high, #ece6f0);
+  border-radius: var(--shape-pill);
+  padding: 4px;
+  gap: 4px;
+}
+
+.seg-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: var(--md-on-surface-variant, #49454f);
+  border-radius: var(--shape-pill);
+  padding: 8px 0;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg-btn.active {
+  background: var(--md-primary, #6750a4);
+  color: var(--md-on-primary, #ffffff);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--md-outline-variant, #cac4d0);
+  border-radius: 8px;
+}

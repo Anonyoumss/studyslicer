@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to release (e.g. v1.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Package dist
+        run: |
+          VERSION="${GITHUB_REF_NAME:-v0.0.0}"
+          VERSION="${VERSION#v}"
+          cd dist
+          zip -r "../studyslicer-v${VERSION}.zip" . -x '*.map'
+          cd ..
+          echo "ARTIFACT=studyslicer-v${VERSION}.zip" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: studyslicer-v*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+
+  # Optional: publish to Chrome Web Store (unlisted).
+  # Requires secrets: CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, CWS_EXTENSION_ID
+  webstore-upload:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    if: ${{ vars.CWS_PUBLISH == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Upload to Chrome Web Store
+        env:
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          npx chrome-webstore-upload-cli@3.0.0 upload \
+            --source dist \
+            --auto-publish
