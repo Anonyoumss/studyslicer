@@ -17,6 +17,30 @@ function fmtDur(sec: number): string {
   return `${m}m`;
 }
 
+function daysUntil(iso: string): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  return Math.ceil((t - Date.now()) / 86_400_000);
+}
+
+/** Nearest goal countdown: deadline, upcoming dates, or test exam dates. */
+function nextGoalCountdown(state: CompanionState): { label: string; days: number } | null {
+  const g = state.goal;
+  if (!g) return null;
+  const candidates: { label: string; iso: string }[] = [];
+  if (g.deadline) candidates.push({ label: 'Deadline', iso: g.deadline });
+  for (const d of g.dates ?? []) if (d.date) candidates.push({ label: d.label || 'Date', iso: d.date });
+  for (const test of g.tests ?? []) if (test.examDate) candidates.push({ label: test.name, iso: test.examDate });
+  let best: { label: string; days: number } | null = null;
+  for (const c of candidates) {
+    const days = daysUntil(c.iso);
+    if (days === null || days < 0) continue;
+    if (!best || days < best.days) best = { label: c.label, days };
+  }
+  return best;
+}
+
 function Mascot({ mood }: { mood: 'idle' | 'study' | 'reward' }) {
   return (
     <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden>
@@ -66,6 +90,10 @@ function CompanionCard({ state, onClose, onHint }: {
   const imgs = state.dreamImages;
   const reward = state.pomodoro.rewardUntil > Date.now();
   const mood = reward ? 'reward' : state.session ? 'study' : 'idle';
+  const countdown = nextGoalCountdown(state);
+  const rewardShownMins = reward
+    ? Math.ceil(((state.pomodoro.rewardUntil - Date.now()) * (state.pomodoro.rewardWarp || 1)) / 60000)
+    : 0;
 
   return (
     <motion.div
@@ -101,11 +129,16 @@ function CompanionCard({ state, onClose, onHint }: {
         <div><span className="ds-ltr">{state.streak}d</span><label>{t('streak')}</label></div>
         <div>
           <span className="ds-ltr">
-            {reward ? `${Math.max(0, Math.ceil((state.pomodoro.rewardUntil - Date.now()) / 60000))}m` : '—'}
+            {reward ? `${rewardShownMins}m` : '—'}
           </span>
           <label>{reward ? t('reward') : t('next2525')}</label>
         </div>
       </div>
+      {countdown && (
+        <div className="ss-comp-countdown">
+          <span className="ds-ltr">{countdown.days}d</span> {countdown.label}
+        </div>
+      )}
 
       <div className="ss-comp-actions">
         <button className="ss-comp-hint" onClick={onHint}>

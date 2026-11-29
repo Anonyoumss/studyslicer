@@ -26,6 +26,8 @@ import { ChipInput, Field, ModelPicker, SegmentedControl } from './components';
 import {
   ALLOW_PRESETS,
   DOMAIN_SUGGESTIONS,
+  DREAM_TRACKS,
+  KNOWN_TESTS,
   MODE_LABELS,
   TOPIC_SUGGESTIONS,
 } from '../shared/knowledge';
@@ -34,11 +36,13 @@ import { setUiLanguage, t } from '../shared/i18n';
 import type { ConcreteProvider } from '../shared/types';
 import type {
   Analytics,
+  DreamTest,
   LogEntry,
   LlmStatus,
   SessionMode,
   Settings,
   Strictness,
+  UpcomingDate,
 } from '../shared/types';
 
 const SPRING = { type: 'spring' as const, stiffness: 700, damping: 47 };
@@ -76,6 +80,36 @@ const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
 ];
 
 const END_REASON_MIN = 80;
+const APP_VERSION = '0.0.5';
+
+function daysUntil(iso: string): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  return Math.ceil((t - Date.now()) / 86_400_000);
+}
+
+/** Nearest upcoming deadline/date across goal settings → {label, days}. */
+function nextCountdown(settings: Settings | null): { label: string; days: number } | null {
+  if (!settings) return null;
+  const candidates: { label: string; iso: string }[] = [];
+  if (settings.applicationDeadline) {
+    candidates.push({ label: t('applicationDeadline'), iso: settings.applicationDeadline });
+  }
+  for (const d of settings.upcomingDates ?? []) {
+    if (d.date) candidates.push({ label: d.label || t('nextExam'), iso: d.date });
+  }
+  for (const test of settings.dreamTests ?? []) {
+    if (test.examDate) candidates.push({ label: test.name, iso: test.examDate });
+  }
+  let best: { label: string; days: number } | null = null;
+  for (const c of candidates) {
+    const days = daysUntil(c.iso);
+    if (days === null || days < 0) continue;
+    if (!best || days < best.days) best = { label: c.label, days };
+  }
+  return best;
+}
 
 function fmtDur(sec?: number): string {
   if (sec === undefined || sec === null) return '—';
@@ -108,7 +142,11 @@ export default function App() {
   const [saved, setSaved] = useState(false);
   const [testing, setTesting] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [lookupLoading, setLookupLoading] = useState(false);
   const [endReason, setEndReason] = useState('');
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [newTestName, setNewTestName] = useState('');
+  const [newTestCustom, setNewTestCustom] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -130,7 +168,15 @@ export default function App() {
 
   useEffect(() => {
     void load();
+    void chrome.storage.local.get('lastSeenVersion').then((r) => {
+      if (r.lastSeenVersion !== APP_VERSION) setShowWhatsNew(true);
+    });
   }, [load]);
+
+  const dismissWhatsNew = useCallback(() => {
+    setShowWhatsNew(false);
+    void chrome.storage.local.set({ lastSeenVersion: APP_VERSION });
+  }, []);
 
   // Live theme: re-apply tokens whenever theme/accent/mode/language changes.
   useEffect(() => {
@@ -223,6 +269,63 @@ export default function App() {
       setSettings({ ...settings, customTopics: merged.slice(0, 40) });
     }
   }, [settings]);
+
+  const lookupDates = useCallback(async () => {
+    if (!settings) return;
+    setLookupLoading(true);
+    const r = (await chrome.runtime.sendMessage({ type: 'LOOKUP_DATES' })) as {
+      ok: boolean;
+      dates?: { deadline: string; dates: { label: string; date: string }[] };
+    };
+    setLookupLoading(false);
+    if (r.ok && r.dates) {
+      setSettings({
+        ...settings,
+        applicationDeadline: r.dates.deadline || settings.applicationDeadline,
+        upcomingDates: r.dates.dates.length ? r.dates.dates : settings.upcomingDates,
+      });
+    }
+  }, [settings]);
+
+  const applyDreamTrack = useCallback(
+    (trackId: string) => {
+      if (!settings) return;
+      const tpl = DREAM_TRACKS.find((t) => t.id === trackId);
+      const tests = tpl
+        ? tpl.tests.map((t, i) => ({
+            id: `t${Date.now()}${i}`,
+            name: t.name,
+            targetScore: t.targetScore,
+            examDate: '',
+          }))
+        : settings.dreamTests;
+      setSettings({ ...settings, dreamTrack: trackId, dreamTests: tests });
+    },
+    [settings],
+  );
+
+  const updateDreamTest = useCallback(
+    (id: string, patch: Partial<DreamTest>) => {
+      setSettings((s) =>
+        s ? { ...s, dreamTests: s.dreamTests.map((t) => (t.id === id ? { ...t, ...patch } : t)) } : s,
+      );
+    },
+    [],
+  );
+
+  const addDreamTest = useCallback(() => {
+    const name = (newTestCustom.trim() || newTestName).trim();
+    if (!name || !settings) return;
+    if (settings.dreamTests.some((t) => t.name.toLowerCase() === name.toLowerCase())) return;
+    setSettings({
+      ...settings,
+      dreamTests: [
+        ...settings.dreamTests,
+        { id: `t${Date.now()}`, name, targetScore: '', examDate: '' },
+      ],
+    });
+    setNewTestCustom('');
+  }, [newTestName, newTestCustom, settings]);
 
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((s) => (s ? { ...s, [key]: value } : s));
@@ -333,6 +436,7 @@ export default function App() {
   const dreamUrls = (settings?.companionDreamImages ?? []).filter((i) => !i.startsWith('data:'));
   const dreamUploads = (settings?.companionDreamImages ?? []).filter((i) => i.startsWith('data:'));
   const reasonLen = endReason.trim().length;
+  const countdown = nextCountdown(settings);
 
   return (
     <div className="dash">
@@ -349,6 +453,11 @@ export default function App() {
           </p>
         </div>
         <div style={{ marginInlineStart: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          {countdown && (
+            <span className="chip chip-highlight" title={countdown.label}>
+              <Flame size={13} /> {countdown.label} · <span className="ds-ltr">{countdown.days}d</span>
+            </span>
+          )}
           {streak > 0 && (
             <span className="chip chip-primary">
               <Flame size={13} /> {streak}{t('dayStreak')}
@@ -370,6 +479,26 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {showWhatsNew && (
+        <motion.section className="card" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={SPRING} style={{ borderColor: 'var(--highlight)' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <div style={{ flex: 1 }}>
+              <h3 style={{ margin: '0 0 8px' }}>{t('whatsNew')}</h3>
+              <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13, color: 'var(--text-muted)' }}>
+                <li>Adaptive Pomodoro: 25:00 study → break shown as 05:00 (3 real min) → 20:00/02:00 rhythm</li>
+                <li>Multi-test dream goal board with university templates, deadlines &amp; AI date lookup</li>
+                <li>Campus images now cached locally in IndexedDB — instant offline</li>
+                <li>One-click EN ↔ AR language switching</li>
+                <li>Solid Material 3 sliders, no glass tints</li>
+              </ul>
+            </div>
+            <button className="btn btn-tonal" style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={dismissWhatsNew}>
+              {t('whatsNewDismiss')}
+            </button>
+          </div>
+        </motion.section>
+      )}
 
       <nav className="dash-tabs">
         <button className={`dash-tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>
@@ -535,6 +664,24 @@ export default function App() {
             )}
           </section>
 
+          {/* Focus rhythm (Pomodoro) */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>{t('pomodoroMode')}</h3>
+            <Field label={t('pomodoroMode')}>
+              <SegmentedControl
+                options={[
+                  { id: 'adaptive', label: t('adaptiveMode') },
+                  { id: 'standard', label: t('standardMode') },
+                ]}
+                value={settings.pomodoroMode ?? 'adaptive'}
+                onChange={(v) => update('pomodoroMode', v)}
+              />
+            </Field>
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              Adaptive: 25:00 study, break shown as 05:00 but really 3:00, then 20:00 study / 02:00 micro-break rhythm.
+            </p>
+          </section>
+
           {/* AI provider — sliding pill selector */}
           <section className="card">
             <h3 style={{ marginTop: 0 }}>
@@ -666,7 +813,7 @@ export default function App() {
             </Field>
           </section>
 
-          {/* Dream goal profile */}
+          {/* Dream goal profile — multi-test admissions builder */}
           <section className="card">
             <h3 style={{ marginTop: 0 }}>
               <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
@@ -681,25 +828,145 @@ export default function App() {
                   placeholder={t('dreamUniPh')}
                 />
               </Field>
-              <Field label={t('dreamExam')}>
-                <input
+              <Field label={t('universityTemplates')}>
+                <select
                   className="input"
-                  value={settings.dreamExam}
-                  onChange={(e) => update('dreamExam', e.target.value)}
-                  placeholder={t('dreamExamPh')}
-                />
+                  value={settings.dreamTrack ?? ''}
+                  onChange={(e) => applyDreamTrack(e.target.value)}
+                >
+                  <option value="">Custom (no template)</option>
+                  {DREAM_TRACKS.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+                  ))}
+                </select>
               </Field>
-              <Field label={t('dreamScore')}>
+            </div>
+
+            <Field label="Required tests">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(settings.dreamTests ?? []).map((test) => (
+                  <div key={test.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span style={{ flex: '1 1 180px', fontSize: 13, fontWeight: 600, minWidth: 140 }}>{test.name}</span>
+                    <input
+                      className="input"
+                      style={{ width: 110, padding: '6px 10px', fontSize: 12 }}
+                      value={test.targetScore}
+                      onChange={(e) => updateDreamTest(test.id, { targetScore: e.target.value })}
+                      placeholder={t('dreamScorePh')}
+                      aria-label={t('targetScoreLbl')}
+                    />
+                    <input
+                      className="input"
+                      type="date"
+                      style={{ width: 150, padding: '6px 10px', fontSize: 12 }}
+                      value={test.examDate}
+                      onChange={(e) => updateDreamTest(test.id, { examDate: e.target.value })}
+                      aria-label={t('examDateLbl')}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-tonal"
+                      style={{ padding: '5px 10px', fontSize: 11 }}
+                      onClick={() => update('dreamTests', settings.dreamTests.filter((x) => x.id !== test.id))}
+                      aria-label={t('removeTest')}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                  <select
+                    className="input"
+                    style={{ flex: '1 1 180px' }}
+                    value={newTestName}
+                    onChange={(e) => { setNewTestName(e.target.value); setNewTestCustom(''); }}
+                  >
+                    <option value="">{t('addTest')}…</option>
+                    {KNOWN_TESTS.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <input
+                    className="input"
+                    style={{ flex: '1 1 140px' }}
+                    value={newTestCustom}
+                    onChange={(e) => setNewTestCustom(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addDreamTest(); } }}
+                    placeholder={t('customTestPh')}
+                  />
+                  <button type="button" className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={addDreamTest}>
+                    {t('addTest')}
+                  </button>
+                </div>
+              </div>
+            </Field>
+
+            <div className="settings-grid">
+              <Field label={t('applicationDeadline')}>
                 <input
                   className="input"
-                  value={settings.dreamScore}
-                  onChange={(e) => update('dreamScore', e.target.value)}
-                  placeholder={t('dreamScorePh')}
+                  type="date"
+                  value={settings.applicationDeadline}
+                  onChange={(e) => update('applicationDeadline', e.target.value)}
                 />
               </Field>
             </div>
+            <Field label={t('upcomingDates')}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(settings.upcomingDates ?? []).map((d, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      className="input"
+                      style={{ flex: '1 1 160px' }}
+                      value={d.label}
+                      placeholder="e.g. GAT registration"
+                      onChange={(e) =>
+                        update('upcomingDates', settings.upcomingDates.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))
+                      }
+                    />
+                    <input
+                      className="input"
+                      type="date"
+                      style={{ width: 150 }}
+                      value={d.date}
+                      onChange={(e) =>
+                        update('upcomingDates', settings.upcomingDates.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-tonal"
+                      style={{ padding: '5px 10px', fontSize: 11 }}
+                      onClick={() => update('upcomingDates', settings.upcomingDates.filter((_, j) => j !== i))}
+                      aria-label={t('removeTest')}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-tonal"
+                    style={{ padding: '7px 14px', fontSize: 12 }}
+                    onClick={() => update('upcomingDates', [...settings.upcomingDates, { label: '', date: '' }])}
+                  >
+                    {t('addDate')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ padding: '7px 14px', fontSize: 12 }}
+                    disabled={lookupLoading}
+                    onClick={() => void lookupDates()}
+                    title={t('lookupDatesHint')}
+                  >
+                    <Sparkles size={13} /> {lookupLoading ? t('suggesting') : t('lookupDates')}
+                  </button>
+                </div>
+                <p className="muted" style={{ fontSize: 11, margin: 0 }}>{t('lookupDatesHint')}</p>
+              </div>
+            </Field>
             <p className="muted" style={{ fontSize: 12, margin: '0 0 12px' }}>
-              Campus images for your university are fetched automatically from Wikimedia Commons; add your own URLs or uploads as backup. The companion generates a fresh motivational line from your goal via your AI provider.
+              Campus images for your university are fetched from Wikimedia Commons and cached locally in IndexedDB (instant offline). Add your own URLs or uploads as backup. The companion generates a fresh motivational line from your goal via your AI provider.
             </p>
             <Field label={t('motivationalLine')}>
               <ChipInput
@@ -782,7 +1049,14 @@ export default function App() {
                     { id: 'ar', label: 'العربية' },
                   ]}
                   value={settings.language}
-                  onChange={(v) => update('language', v)}
+                  onChange={(v) => {
+                    // Atomic switch: i18n module + dir/lang flip in the SAME
+                    // handler so strings and direction change on first click.
+                    setUiLanguage(v);
+                    document.documentElement.dir = v === 'ar' ? 'rtl' : 'ltr';
+                    document.documentElement.lang = v;
+                    update('language', v);
+                  }}
                 />
               </Field>
               <Field label={t('surfaceTheme')}>

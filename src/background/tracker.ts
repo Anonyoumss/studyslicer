@@ -5,14 +5,12 @@ import {
   getLlmStatus,
   getPomodoro,
   getSession,
+  getSettings,
   isRewardActive,
   setLiveSummary,
   setPomodoro,
+  POMODORO_DEFAULTS,
 } from '../shared/settings';
-import {
-  POMODORO_REWARD_MS,
-  POMODORO_WORK_MS,
-} from '../shared/types';
 import type {
   Category,
   LiveSummary,
@@ -97,7 +95,14 @@ async function closeSlice(tab: TrackedTab): Promise<void> {
   await persistSlice(tab);
 }
 
-let pomodoro: PomodoroState = { cycleActiveMs: 0, rewardUntil: 0 };
+let pomodoro: PomodoroState = {
+  cycleActiveMs: 0,
+  rewardUntil: 0,
+  workTargetMs: POMODORO_DEFAULTS.workMs,
+  rewardMs: POMODORO_DEFAULTS.standardBreakMs,
+  rewardWarp: 1,
+  blocksDone: 0,
+};
 let pomodoroLoaded = false;
 
 async function ensurePomodoro(): Promise<PomodoroState> {
@@ -143,19 +148,39 @@ export async function tick(): Promise<void> {
     }
   }
 
-  // Silent 25/5 cycle: verified-active time fills a 25-min work cycle, then
-  // opens a 5-min guilt-free reward window. No notifications, ever.
+  // Pomodoro engine. Adaptive mode (default): Block 1 = 25:00 verified study,
+  // then a break displayed as 05:00 that really lasts 3:00 (5/3 warp), then
+  // repeating 20:00 study / 02:00 micro-break blocks. Standard mode: flat
+  // 25:00 / 05:00. No notifications, ever — the UI derives display time.
   if (anyCounting && !isRewardActive(pomodoro, now)) {
     pomodoro.cycleActiveMs += dt;
-    if (pomodoro.cycleActiveMs >= POMODORO_WORK_MS) {
+    const target = pomodoro.workTargetMs || POMODORO_DEFAULTS.workMs;
+    if (pomodoro.cycleActiveMs >= target) {
       pomodoro.cycleActiveMs = 0;
-      pomodoro.rewardUntil = now + POMODORO_REWARD_MS;
+      pomodoro.blocksDone += 1;
+      const settings = await getSettings();
+      const adaptive = settings.pomodoroMode !== 'standard';
+      const isFirstBreak = pomodoro.blocksDone === 1;
+      if (adaptive && isFirstBreak) {
+        pomodoro.rewardMs = POMODORO_DEFAULTS.adaptiveFirstBreakRealMs;
+        pomodoro.rewardWarp = 5 / 3;
+      } else if (adaptive) {
+        pomodoro.rewardMs = POMODORO_DEFAULTS.adaptiveBreakRealMs;
+        pomodoro.rewardWarp = 1;
+      } else {
+        pomodoro.rewardMs = POMODORO_DEFAULTS.standardBreakMs;
+        pomodoro.rewardWarp = 1;
+      }
+      pomodoro.rewardUntil = now + pomodoro.rewardMs;
+      // Next work block: adaptive compresses to 20:00 after block 1.
+      pomodoro.workTargetMs = adaptive ? POMODORO_DEFAULTS.adaptiveWorkMs : POMODORO_DEFAULTS.workMs;
     }
     void setPomodoro(pomodoro);
   }
   // Reward expiry cleanup (cycle stays at 0 — next work period starts fresh).
   if (isRewardActive(pomodoro, now) === false && pomodoro.rewardUntil > 0 && pomodoro.rewardUntil <= now) {
     pomodoro.rewardUntil = 0;
+    pomodoro.rewardWarp = 1;
     void setPomodoro(pomodoro);
   }
 

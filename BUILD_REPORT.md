@@ -1,17 +1,35 @@
-# StudySlicer — Build Report (v0.0.4-alpha)
+# StudySlicer — Build Report (v0.0.5-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
-distraction blocking, honest engagement timing, bilingual EN/AR support, and a
-total study audit trail — now on a **hybrid design system**: your custom color
-palettes (Tactile Academic / Counselor Signal) rendered with Material 3
-Expressive geometry and spring motion.
+distraction blocking, honest engagement timing, bilingual EN/AR support, a
+total study audit trail, and an adaptive Pomodoro engine — on your custom
+color palettes with Material 3 Expressive geometry.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.4` — **Alpha phase**. Tagged `v0.0.4-alpha`.
+- **Version:** `0.0.5` — **Alpha phase**. Tagged `v0.0.5-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
-  (IndexedDB) · Framer Motion · anime.js + motion (landing) · lucide-react ·
+  (IndexedDB, schema v2) · Framer Motion · anime.js (landing) · lucide-react ·
   Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0b. v0.0.5-alpha changelog
+
+| Area | v0.0.4-alpha | v0.0.5-alpha |
+|---|---|---|
+| Language switch | dir flipped first click, strings second | **Atomic 1-click EN ↔ AR**: `setUiLanguage` + `dir`/`lang` + state update in the same handler (dashboard, landing, overlay, companion) |
+| Sliders | translucent/washed tints possible | **Solid M3 tokens**: `--surface-2` track, `--accent` thumb, `--on-accent` label, 1px border; no backdrop-filter on controls |
+| Theme presets | accent-only in places | **Full multi-token switch**: every `--bg/--surface/--accent/--highlight/--border` token flips across light+dark for Tactile Academic, Counselor Signal, custom accent |
+| Pomodoro | flat 25/5 | **Adaptive engine**: 25:00 study → break displayed `05:00` / real 3:00 (5/3 warp) → 20:00 study / 02:00 micro-break; Standard 25/5 toggle in Settings; `PomodoroState` extended (workTargetMs, rewardMs, rewardWarp, blocksDone) |
+| Dream goal | single exam + score | **Multi-test admissions builder**: KFUPM Early/Regular-Tahsili/SAT templates, per-test target score + exam date, custom tests, application deadline, upcoming dates, **"Lookup dates with AI"** (`LOOKUP_DATES`), days-remaining pills in Dashboard header + Companion |
+| Campus images | remote URLs cached by query | **Dexie IndexedDB blob cache** (`dreamImages` table, schema v2): multi-query Commons search → fetch → data URLs, instant offline |
+| Changelog | — | **`CHANGELOG.md`** (0.0.5→1.0.0), release.yml embeds the matching section as GitHub Release notes, "What's New" card in Dashboard + collapsible section on landing |
+| Repo hygiene | untracked `logo.jpg`, missing `docs/logo.svg` | `logo.jpg` deleted; `docs/logo.svg` added so the landing navbar/footer logo renders |
+
+### Bug fixes
+- Language double-click: root cause was `setUiLanguage` running in a post-render effect while `t()` read the stale module language; now synchronous in the change handler.
+- `PomodoroState` literals migrated to full v0.0.5 shape; `getPomodoro()` back-fills new fields for stored v0.0.4 states.
 
 ---
 
@@ -234,7 +252,7 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v0.0.4-alpha` pushed → Release workflow builds `studyslicer-v0.0.4-alpha.zip` |
+| Tag | `v0.0.5-alpha` pushed → Release workflow builds `studyslicer-v0.0.5-alpha.zip` with CHANGELOG notes |
 | Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
 | Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |

@@ -39,11 +39,27 @@ jobs:
           cd ..
           echo "ARTIFACT=studyslicer-v${VERSION}.zip" >> "$GITHUB_ENV"
 
+      - name: Extract changelog section
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          python3 - "$VER" <<'PYEOF'
+          import re, sys, os
+          ver = sys.argv[1]
+          text = open('CHANGELOG.md', encoding='utf-8').read()
+          m = re.search(rf'^## \[{re.escape(ver)}[^\]]*\][^\n]*\n(.*?)(?=^## \[|\Z)',
+                        text, re.M | re.S)
+          body = m.group(0).strip() if m else f'StudySlicer {ver} — see CHANGELOG.md for details.'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('body<<EOF\n' + body + '\nEOF\n')
+          PYEOF
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: studyslicer-v*.zip
-          generate_release_notes: true
+          body: ${{ steps.notes.outputs.body }}
           fail_on_unmatched_files: false
 
   # Optional: publish to Chrome Web Store (unlisted).

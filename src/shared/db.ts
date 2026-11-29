@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   Category,
+  DreamImageRow,
   LearningEntry,
   SearchRecord,
   StudySlice,
@@ -12,6 +13,7 @@ export class StudyDB extends Dexie {
   searches!: Table<SearchRecord, number>;
   verdictCache!: Table<VerdictCacheEntry, string>;
   learnings!: Table<LearningEntry, number>;
+  dreamImages!: Table<DreamImageRow, number>;
 
   constructor() {
     super('studyslicer');
@@ -20,6 +22,9 @@ export class StudyDB extends Dexie {
       searches: '++id, timestamp, engine, query, tabId',
       verdictCache: 'key, expiresAt, createdAt',
       learnings: '++id, keyword, category, source, weight, createdAt',
+    });
+    this.version(2).stores({
+      dreamImages: '++id, university, createdAt',
     });
   }
 }

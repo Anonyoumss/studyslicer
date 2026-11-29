@@ -51,10 +51,16 @@ export interface Settings {
   accentCustom: string;
   language: UiLanguage;
   popupPresets: SessionMode[]; // which presets (max 4) show in the popup
+  pomodoroMode: 'adaptive' | 'standard';
   companionEnabled: boolean;
   companionMotto: string;
   companionDreamImages: string[];
   dreamUniversity: string;
+  dreamTrack: string;        // admissions template id, '' = custom
+  dreamTests: DreamTest[];   // multi-test requirements builder
+  applicationDeadline: string; // ISO yyyy-mm-dd or ''
+  upcomingDates: UpcomingDate[];
+  // Legacy single-goal fields kept for backwards compatibility.
   dreamExam: string;
   dreamScore: string;
 }
@@ -65,10 +71,35 @@ export interface FocusSession {
   topics?: string[];
 }
 
-/** Silent 25/5 Pomodoro state. */
+export interface DreamTest {
+  id: string;
+  name: string;        // e.g. 'GAT / القدرات', 'SAT', 'IELTS'
+  targetScore: string; // e.g. '98%', '1550', '7.0'
+  examDate: string;    // ISO yyyy-mm-dd or ''
+}
+
+/** Locally cached dream-goal image (data URL) in IndexedDB. */
+export interface DreamImageRow {
+  id?: number;
+  university: string;   // lowercase query key
+  dataUrl: string;
+  sourceUrl: string;
+  createdAt: number;
+}
+
+export interface UpcomingDate {
+  label: string;       // e.g. 'GAT registration', 'SAT exam'
+  date: string;        // ISO yyyy-mm-dd
+}
+
+/** Silent Pomodoro state. Adaptive mode warps break display (5:00 shown / 3:00 real). */
 export interface PomodoroState {
-  cycleActiveMs: number;  // verified-active ms accumulated in current 25-min cycle
-  rewardUntil: number;    // epoch ms; > now means a 5-min reward window is open
+  cycleActiveMs: number;   // verified-active ms accumulated in current work block
+  rewardUntil: number;     // epoch ms; > now means a break window is open
+  workTargetMs: number;    // ms of work required for the current block
+  rewardMs: number;        // real ms of the active/next break
+  rewardWarp: number;      // display multiplier for the active break (5/3 or 1)
+  blocksDone: number;      // completed work blocks this session
 }
 
 export const POMODORO_WORK_MS = 25 * 60 * 1000;
@@ -195,6 +226,7 @@ export type Message =
   | { type: 'GET_COMPANION_STATE' }
   | { type: 'COMPANION_HINT' }
   | { type: 'SUGGEST_TOPICS' }
+  | { type: 'LOOKUP_DATES' }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 
@@ -221,7 +253,13 @@ export interface CompanionState {
   userMotto: string;
   dreamImages: string[];
   topics: string[];
-  goal: { university: string; exam: string; score: string };
+  goal: {
+    university: string;
+    track: string;
+    tests: DreamTest[];
+    deadline: string;
+    dates: UpcomingDate[];
+  };
 }
 
 export interface LogEntry {

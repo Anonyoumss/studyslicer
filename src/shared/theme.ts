@@ -108,7 +108,11 @@ export function applyTheme(root: HTMLElement, opts: ThemeOptions): void {
     '--surface': s.surface, '--surface-2': s.surface2,
     '--text': s.text, '--text-muted': s.textMuted, '--heading': s.heading,
     '--accent': a.accent, '--accent-hover': a.accentHover, '--on-accent': a.onAccent,
-    '--highlight': a.highlight, '--border': s.border, '--border-strong': s.borderStrong,
+    '--highlight': a.highlight,
+    '--highlight-soft': opts.theme === 'signal'
+      ? (opts.mode === 'dark' ? '#332A1C' : '#F7ECD9')
+      : (opts.mode === 'dark' ? '#33291A' : '#F3E7D3'),
+    '--border': s.border, '--border-strong': s.borderStrong,
     '--success': opts.mode === 'dark' ? '#4CAE7F' : '#2E7D57',
     '--warning': a.highlight,
     '--danger': opts.mode === 'dark' ? '#E08277' : '#B8433A',

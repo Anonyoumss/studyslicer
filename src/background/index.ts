@@ -229,15 +229,17 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
             session,
             todayActiveSeconds: summary?.todayStats.allowedSeconds ?? 0,
             streak,
-            pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 },
+            pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0, workTargetMs: 1500000, rewardMs: 300000, rewardWarp: 1, blocksDone: 0 },
             motto: await dreamMotto(settings),
             userMotto: settings.companionMotto,
             dreamImages: await dreamImages(settings),
             topics,
             goal: {
               university: settings.dreamUniversity,
-              exam: settings.dreamExam,
-              score: settings.dreamScore,
+              track: settings.dreamTrack,
+              tests: settings.dreamTests,
+              deadline: settings.applicationDeadline,
+              dates: settings.upcomingDates,
             },
           };
           sendResponse({ ok: true, companion: state });
@@ -249,6 +251,10 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         case 'SUGGEST_TOPICS': {
           sendResponse({ ok: true, topics: await suggestTopics() });
+          break;
+        }
+        case 'LOOKUP_DATES': {
+          sendResponse({ ok: true, dates: await lookupDates() });
           break;
         }
         case 'OPEN_DASHBOARD': {
@@ -378,53 +384,101 @@ async function companionHint(): Promise<string> {
 
 // ── Dream goal board: auto-curated images + generated motto ────────────────
 
-const DREAM_IMG_CACHE = 'dreamImageCache';
 const DREAM_MOTTO_CACHE = 'dreamMottoCache';
 
-/** Fetch campus/goal images from Wikimedia Commons for the dream university. */
+const blobToDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+interface CommonsPage {
+  imageinfo?: { thumburl?: string; url?: string }[];
+}
+
+/** Multi-query Wikimedia Commons search → up to `limit` image URLs. */
+async function commonsSearch(queries: string[], limit: number): Promise<string[]> {
+  const out: string[] = [];
+  for (const q of queries) {
+    try {
+      const api =
+        'https://commons.wikimedia.org/w/api.php?action=query&generator=search' +
+        `&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=8` +
+        '&prop=imageinfo&iiprop=url&iiurlwidth=800&format=json&origin=*';
+      const r = await fetch(api);
+      const data = (await r.json()) as { query?: { pages?: Record<string, CommonsPage> } };
+      for (const p of Object.values(data.query?.pages ?? {})) {
+        const u = p.imageinfo?.[0]?.thumburl ?? p.imageinfo?.[0]?.url;
+        if (u && /\.(jpe?g|png)/i.test(u) && !out.includes(u)) out.push(u);
+      }
+    } catch {
+      /* try next query */
+    }
+    if (out.length >= limit) break;
+  }
+  return out.slice(0, limit);
+}
+
+/**
+ * Dream-goal images: Wikimedia Commons → fetched as blobs → stored as data
+ * URLs in Dexie (dreamImages table) so they render instantly offline. Manual
+ * URLs/uploads from settings are always appended.
+ */
 async function dreamImages(settings: import('../shared/types').Settings): Promise<string[]> {
   const userImages = settings.companionDreamImages ?? [];
   const uni = settings.dreamUniversity.trim();
   if (!uni) return userImages;
+  const key = uni.toLowerCase();
 
-  const res = await chrome.storage.local.get(DREAM_IMG_CACHE);
-  const cache = (res[DREAM_IMG_CACHE] as { q: string; urls: string[] } | undefined);
-  if (cache && cache.q === uni.toLowerCase() && cache.urls.length) {
-    return [...cache.urls, ...userImages].slice(0, 10);
+  const cached = await db.dreamImages.where('university').equals(key).toArray();
+  if (cached.length) {
+    return [...cached.map((r) => r.dataUrl), ...userImages].slice(0, 10);
   }
 
-  try {
-    const query = `${uni} campus university`;
-    const api =
-      'https://commons.wikimedia.org/w/api.php?action=query&generator=search' +
-      `&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=8` +
-      '&prop=imageinfo&iiprop=url&iiurlwidth=480&format=json&origin=*';
-    const r = await fetch(api);
-    const data = (await r.json()) as {
-      query?: { pages?: Record<string, { imageinfo?: { thumburl?: string; url?: string }[] }> };
-    };
-    const urls = Object.values(data.query?.pages ?? {})
-      .map((p) => p.imageinfo?.[0]?.thumburl ?? p.imageinfo?.[0]?.url)
-      .filter((u): u is string => !!u && /\.(jpe?g|png)/i.test(u))
-      .slice(0, 6);
-    if (urls.length) {
-      await chrome.storage.local.set({ [DREAM_IMG_CACHE]: { q: uni.toLowerCase(), urls } });
-      return [...urls, ...userImages].slice(0, 10);
+  const queries = [
+    `${uni} campus university`,
+    `${uni} university campus`,
+    uni,
+  ];
+  const urls = await commonsSearch(queries, 6);
+  const dataUrls: string[] = [];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      if (blob.size > 2_000_000) continue;
+      const dataUrl = await blobToDataUrl(blob);
+      dataUrls.push(dataUrl);
+      await db.dreamImages.add({
+        university: key,
+        dataUrl,
+        sourceUrl: u,
+        createdAt: Date.now(),
+      });
+    } catch {
+      /* skip broken candidate */
     }
-  } catch {
-    /* offline / API blocked — fall back to user images */
+    if (dataUrls.length >= 6) break;
   }
+  if (dataUrls.length) return [...dataUrls, ...userImages].slice(0, 10);
   return userImages;
 }
 
 /** One motivational line referencing the user's goal; cached per goal tuple. */
 async function dreamMotto(settings: import('../shared/types').Settings): Promise<string> {
   const uni = settings.dreamUniversity.trim();
-  const exam = settings.dreamExam.trim();
+  const tests = settings.dreamTests ?? [];
+  const testSummary =
+    tests.length > 0
+      ? tests.map((t) => `${t.name}${t.targetScore ? ` (${t.targetScore})` : ''}`).join(', ')
+      : settings.dreamExam || '';
   const score = settings.dreamScore.trim();
-  if (!uni && !exam) return settings.companionMotto || '';
+  if (!uni && !testSummary) return settings.companionMotto || '';
 
-  const key = `${uni}|${exam}|${score}`.toLowerCase();
+  const key = `${uni}|${testSummary}|${score}`.toLowerCase();
   const res = await chrome.storage.local.get(DREAM_MOTTO_CACHE);
   const cache = res[DREAM_MOTTO_CACHE] as { key: string; line: string } | undefined;
   if (cache && cache.key === key && cache.line) return cache.line;
@@ -434,7 +488,7 @@ async function dreamMotto(settings: import('../shared/types').Settings): Promise
     : 'Keep walking — your goal is waiting.';
 
   try {
-    const prompt = `Write ONE short motivational study line (max 20 words) for a student whose dream goal is: university "${uni || 'their dream university'}", target exam "${exam || 'a standardized test'}", target score "${score || 'their target'}". No markdown, no quotes, just the line.`;
+    const prompt = `Write ONE short motivational study line (max 20 words) for a student whose dream goal is: university "${uni || 'their dream university'}", required tests "${testSummary || 'standardized tests'}"${score ? `, overall target "${score}"` : ''}. No markdown, no quotes, just the line.`;
     const settings2 = settings;
     const order =
       settings2.provider === 'auto'
@@ -515,6 +569,56 @@ async function suggestTopics(): Promise<string[]> {
   return fallback;
 }
 
+// ── AI lookup of application deadlines & exam dates ────────────────────────
+
+async function lookupDates(): Promise<{ deadline: string; dates: { label: string; date: string }[] }> {
+  const settings = await getSettings();
+  const uni = settings.dreamUniversity.trim() || 'the target university';
+  const tests = (settings.dreamTests ?? []).map((t) => t.name).join(', ') || 'standardized tests';
+  const today = new Date().toISOString().slice(0, 10);
+  const prompt = `Today is ${today}. For a student applying to "${uni}" who must take these tests: ${tests}. Reply with STRICT JSON only (no markdown): {"deadline":"YYYY-MM-DD application deadline or empty string","dates":[{"label":"short label e.g. GAT exam / SAT registration","date":"YYYY-MM-DD"}]}. Include the application deadline and up to 6 upcoming registration/exam dates for the next 12 months. Use empty strings if unknown.`;
+
+  const order =
+    settings.provider === 'auto'
+      ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
+      : ([settings.provider] as const);
+  for (const p of order) {
+    if (p !== 'ollama') {
+      const configured =
+        p === 'gemini'
+          ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
+          : p === 'openai'
+            ? !!settings.openaiApiKey
+            : !!settings.anthropicApiKey;
+      if (!configured) continue;
+    }
+    try {
+      const text = await generateText(p as ConcreteProvider, settings, prompt, 500);
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) continue;
+      const parsed = JSON.parse(m[0]) as {
+        deadline?: unknown;
+        dates?: unknown;
+      };
+      const iso = (v: unknown) =>
+        typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '';
+      const dates = Array.isArray(parsed.dates)
+        ? parsed.dates
+            .map((d) => {
+              const o = d as { label?: unknown; date?: unknown };
+              return { label: String(o.label ?? ''), date: iso(o.date) };
+            })
+            .filter((d) => d.date)
+            .slice(0, 8)
+        : [];
+      return { deadline: iso(parsed.deadline), dates };
+    } catch {
+      /* try next provider */
+    }
+  }
+  return { deadline: '', dates: [] };
+}
+
 // ── Popup state ─────────────────────────────────────────────────────────────
 
 async function buildPopupState(tabId?: number): Promise<PopupState> {
@@ -553,7 +657,7 @@ async function buildPopupState(tabId?: number): Promise<PopupState> {
     elapsedSeconds: session ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000)) : 0,
     todayStats,
     llmStatus,
-    pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 },
+    pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0, workTargetMs: 1500000, rewardMs: 300000, rewardWarp: 1, blocksDone: 0 },
     currentTab,
   };
 }

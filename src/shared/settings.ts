@@ -28,10 +28,15 @@ export const DEFAULT_SETTINGS: Settings = {
   accentCustom: '#1C2B4A',
   language: 'en',
   popupPresets: ['sat', 'gat', 'saat', 'custom'],
+  pomodoroMode: 'adaptive',
   companionEnabled: true,
   companionMotto: '',
   companionDreamImages: [],
   dreamUniversity: '',
+  dreamTrack: '',
+  dreamTests: [],
+  applicationDeadline: '',
+  upcomingDates: [],
   dreamExam: '',
   dreamScore: '',
 };
@@ -66,6 +71,12 @@ export async function getSettings(): Promise<Settings> {
   if (!s.popupPresets.length) s.popupPresets = [...DEFAULT_SETTINGS.popupPresets];
   // @ts-expect-error legacy field removed in 0.0.4
   delete s.quietHours;
+  // v0.0.5 defaults for new fields.
+  s.pomodoroMode = s.pomodoroMode === 'standard' ? 'standard' : 'adaptive';
+  s.dreamTrack = s.dreamTrack ?? '';
+  s.dreamTests = Array.isArray(s.dreamTests) ? s.dreamTests : [];
+  s.applicationDeadline = s.applicationDeadline ?? '';
+  s.upcomingDates = Array.isArray(s.upcomingDates) ? s.upcomingDates : [];
   return s;
 }
 
@@ -88,14 +99,30 @@ export async function setSession(session: FocusSession | null): Promise<void> {
 
 // ── Pomodoro (silent 25/5) ─────────────────────────────────────────────────
 
+export const POMODORO_DEFAULTS = {
+  workMs: 25 * 60 * 1000,
+  adaptiveWorkMs: 20 * 60 * 1000,
+  standardBreakMs: 5 * 60 * 1000,
+  adaptiveFirstBreakRealMs: 3 * 60 * 1000, // displays as 05:00 at 5/3 warp
+  adaptiveBreakRealMs: 2 * 60 * 1000,     // 02:00 micro-break thereafter
+};
+
 export async function getPomodoro(): Promise<PomodoroState> {
   const res = await chrome.storage.local.get(POMODORO_KEY);
-  return (
-    (res[POMODORO_KEY] as PomodoroState | undefined) ?? {
-      cycleActiveMs: 0,
-      rewardUntil: 0,
-    }
-  );
+  const p = (res[POMODORO_KEY] as PomodoroState | undefined) ?? {
+    cycleActiveMs: 0,
+    rewardUntil: 0,
+    workTargetMs: POMODORO_DEFAULTS.workMs,
+    rewardMs: POMODORO_DEFAULTS.standardBreakMs,
+    rewardWarp: 1,
+    blocksDone: 0,
+  };
+  // Fill fields added in v0.0.5 for stored v0.0.4 states.
+  p.workTargetMs = p.workTargetMs || POMODORO_DEFAULTS.workMs;
+  p.rewardMs = p.rewardMs || POMODORO_DEFAULTS.standardBreakMs;
+  p.rewardWarp = p.rewardWarp || 1;
+  p.blocksDone = p.blocksDone || 0;
+  return p;
 }
 
 export async function setPomodoro(p: PomodoroState): Promise<void> {

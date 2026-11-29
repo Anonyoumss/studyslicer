@@ -198,9 +198,12 @@ export default function App() {
   }, []);
 
   const session = state?.session ?? null;
-  const pomodoro = state?.pomodoro ?? summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 };
+  const pomodoro = state?.pomodoro ?? summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0, workTargetMs: 1500000, rewardMs: 300000, rewardWarp: 1, blocksDone: 0 };
   const rewardActive = pomodoro.rewardUntil > now;
-  const rewardMins = rewardActive ? Math.ceil((pomodoro.rewardUntil - now) / 60000) : 0;
+  // Adaptive mode warps break display: 3 real minutes render as 05:00.
+  const rewardMins = rewardActive
+    ? Math.ceil(((pomodoro.rewardUntil - now) * (pomodoro.rewardWarp || 1)) / 60000)
+    : 0;
 
   const elapsedBase = state?.elapsedSeconds ?? summary?.elapsedSeconds ?? 0;
   const elapsed = session

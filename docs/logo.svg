@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Open book at the base -->
+  <path d="M14 78 Q40 68 64 76 Q88 68 114 78 L114 96 Q88 86 64 94 Q40 86 14 96 Z"
+        fill="#1C2B4A"/>
+  <path d="M64 76 L64 94" stroke="#B8823F" stroke-width="3"/>
+  <!-- Page lines -->
+  <path d="M24 80 Q44 74 58 79 M70 79 Q84 74 104 80" stroke="#F6F5F1" stroke-width="2" fill="none" opacity="0.55"/>
+  <!-- Pocket clock: broken ring (gap at top-right) -->
+  <g transform="translate(64,52)">
+    <!-- crown / winding ring -->
+    <rect x="-7" y="-34" width="14" height="8" rx="3" fill="#B8823F"/>
+    <circle cx="0" cy="-30" r="4.5" fill="none" stroke="#B8823F" stroke-width="3"/>
+    <!-- broken clock face: two arcs leaving a gap -->
+    <path d="M -26 -6 A 27 27 0 1 1 18 -20" fill="none" stroke="#1C2B4A" stroke-width="6" stroke-linecap="round"/>
+    <path d="M 24 -8 A 27 27 0 0 1 26 6" fill="none" stroke="#B8823F" stroke-width="6" stroke-linecap="round"/>
+    <!-- tick marks -->
+    <line x1="0" y1="-24" x2="0" y2="-19" stroke="#1C2B4A" stroke-width="2.5"/>
+    <line x1="24" y1="0" x2="19" y2="0" stroke="#1C2B4A" stroke-width="2.5"/>
+    <line x1="-24" y1="0" x2="-19" y2="0" stroke="#1C2B4A" stroke-width="2.5"/>
+    <!-- hands: hour up, minute angled slice -->
+    <line x1="0" y1="0" x2="0" y2="-13" stroke="#1C2B4A" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="0" y1="0" x2="11" y2="8" stroke="#B8823F" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="0" cy="0" r="4" fill="#B8823F"/>
+    <!-- stem connecting clock to book -->
+    <line x1="0" y1="27" x2="0" y2="24" stroke="#1C2B4A" stroke-width="4"/>
+  </g>
+</svg>

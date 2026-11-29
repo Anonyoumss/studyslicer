@@ -176,3 +176,15 @@
 
 [dir="rtl"] .ss-comp-title,
 [dir="rtl"] .ss-comp-stats label { letter-spacing: 0; text-transform: none; }
+
+.ss-comp-countdown {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--highlight-soft, rgba(184,130,63,.14));
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+}

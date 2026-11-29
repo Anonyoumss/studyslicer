@@ -186,7 +186,7 @@ select.input, select.select { appearance: auto; }
 
 .pill-segmented {
   display: flex;
-  background: var(--bg-sunken);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--ds-radius-pill);
   padding: 3px;
@@ -217,16 +217,15 @@ select.input, select.select { appearance: auto; }
 .seg-thumb {
   position: absolute;
   inset: 0;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--accent);
+  border: 1px solid var(--accent);
   border-radius: var(--ds-radius-pill);
-  box-shadow: 0 1px 4px rgba(20, 21, 26, 0.12);
   z-index: 0;
 }
 
 .seg-label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
 
-.seg-btn.active { color: var(--heading); }
+.seg-btn.active { color: var(--on-accent); }
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb {

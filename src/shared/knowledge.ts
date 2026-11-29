@@ -295,3 +295,59 @@ Rules:
 Reply with STRICT JSON only, no markdown:
 {"allowed": boolean, "subject": "SAT Math" | "SAT Reading/Writing" | "SAAT" | "GAT Quantitative" | "GAT Verbal" | "KFUPM" | "STEP" | "IELTS" | "TOEFL" | "Custom Topic" | "Distraction" | "Uncategorized", "reason": "one short sentence", "keywords": ["up to 5 short study-related keywords or phrases found in this page that indicate relevance, or empty array"]}`;
 }
+
+// ── Dream goal board: multi-test admissions profiles ───────────────────────
+
+export const KNOWN_TESTS = [
+  'SAT',
+  'SAAT / التحصيلي',
+  'KFUPM Early SAAT',
+  'KFUPM Math 001',
+  'GAT / القدرات',
+  'IELTS',
+  'TOEFL',
+  'STEP',
+  'Duolingo English Test',
+  'English Proficiency (IELTS/TOEFL/STEP/DET)',
+];
+
+export interface DreamTrackTemplate {
+  id: string;
+  label: string;
+  description: string;
+  tests: { name: string; targetScore: string }[];
+}
+
+export const DREAM_TRACKS: DreamTrackTemplate[] = [
+  {
+    id: 'kfupm-early',
+    label: 'KFUPM Early Admission Track',
+    description: 'GAT + Early SAAT + English proficiency + Math 001',
+    tests: [
+      { name: 'GAT / القدرات', targetScore: '' },
+      { name: 'KFUPM Early SAAT', targetScore: '' },
+      { name: 'English Proficiency (IELTS/TOEFL/STEP/DET)', targetScore: '' },
+      { name: 'KFUPM Math 001', targetScore: '' },
+    ],
+  },
+  {
+    id: 'kfupm-regular',
+    label: 'KFUPM Regular / Tahsili Track',
+    description: 'GAT + SAAT + English proficiency + Math 001',
+    tests: [
+      { name: 'GAT / القدرات', targetScore: '' },
+      { name: 'SAAT / التحصيلي', targetScore: '' },
+      { name: 'English Proficiency (IELTS/TOEFL/STEP/DET)', targetScore: '' },
+      { name: 'KFUPM Math 001', targetScore: '' },
+    ],
+  },
+  {
+    id: 'kfupm-sat',
+    label: 'KFUPM SAT Track',
+    description: 'SAT + GAT pathway',
+    tests: [
+      { name: 'SAT', targetScore: '' },
+      { name: 'GAT / القدرات', targetScore: '' },
+    ],
+  },
+];
