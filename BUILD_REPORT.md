@@ -1,15 +1,40 @@
-# StudySlicer — Build Report (v2.0.0)
+# StudySlicer — Build Report (v0.0.3-alpha)
 
-Chrome Manifest V3 extension for SAT & GAT prep: topic-driven AI distraction
-blocking, honest engagement timing, and a total study audit trail — styled
-with Google Material 3 Expressive.
+Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
+distraction blocking, honest engagement timing, bilingual EN/AR support, and a
+total study audit trail — styled with the **Tactile Academic & Editorial
+Design System v1.0** (Warm Paper / Deep Slate, Academic Navy & Warm Ochre).
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `v2.0.0` — major architectural & UX overhaul over v1.0.0
+- **Version:** `0.0.3` — **Alpha phase**. Tagged `v0.0.3-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
-  (IndexedDB) · Framer Motion · lucide-react · `@material/material-color-utilities` ·
-  Fontsource variable fonts.
+  (IndexedDB) · Framer Motion · lucide-react · Fontsource (IBM Plex Sans,
+  IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0. v0.0.3-alpha changelog (design-system overhaul)
+
+| Area | v2.0.0 | v0.0.3-alpha |
+|---|---|---|
+| Design system | Material 3 Expressive (`--md-*` tokens, purple seed, 28 px blobs) | **Tactile Academic & Editorial v1.0** — `--bg/--surface/--accent/--highlight` semantic tokens, 1 px structural borders, radii 4/6/12/16/pill, Warm Paper + Deep Slate, Academic Navy ↔ Warm Ochre brand switch. `@material/material-color-utilities` removed |
+| Palette | Purple default | Navy `#1C2B4A` + Ochre `#B8823F` everywhere: icon, popup, dashboard, Focus Shield, companion, landing page |
+| Logo | Hex-prism PNGs with visible edges | New transparent SVG emblem — distraction ring sliced by an ochre prism blade — rasterized to 16/48/128 PNG with alpha, zero fringes |
+| Typography | Plus Jakarta / Roboto Flex / JetBrains Mono | IBM Plex Sans + IBM Plex Sans Arabic (UI), Fraunces/Amiri (display), IBM Plex Mono (timers) — all bundled, zero CDN |
+| Bilingual | English only | Arabic keyword rules (التحصيلي، قدرات، قياس، نحو، أدب…), RTL layout option (`dir`/`lang` + logical properties), `ds-ltr` isolation for numbers/timers |
+| Tests | SAT / GAT / SAT+GAT / Custom | **SAT · SAAT · GAT · KFUPM Early · STEP · IELTS · TOEFL · Custom** presets with bilingual topic lists |
+| Topic suggestions | Vague chips (coding, biology…) | Realistic chips: SAT Math, SAAT, قدرات كمي/لفظي, KFUPM Early SAT, STEP, IELTS, TOEFL, English/Arabic Grammar |
+| Custom session | Disabled until topics saved in Dashboard | **Inline quick-topic bar in the popup** — type topics, press Enter, start immediately; also persists them to settings |
+| Session end | Hold-to-confirm button | **Reasoned end**: pick a reason (late night, daily target done, emergency, finished block) + optional **quiet hours** auto-unlock |
+| Timer rewards | — | **Silent 25/5 Pomodoro**: 25 min verified-active → 5 min guilt-free reward window, zero notifications, badge-only |
+| AI providers | All four forms shown at once | **Single-provider selector** — only the selected provider's fields render; Ollama featured first on the landing page |
+| Gemini | Single key, `gemini-3.8-flash` | **Multi-key chip input with automatic rotation on 429/quota**; `gemini-3.1-flash` added as lightweight default |
+| Always-allowed | 4 presets + bare domain input | Same presets + Saudi portals (ETEC, Qiyas, Noor, KFUPM) + clickable domain examples (khanacademy.org, desmos.com, etec.gov.sa) |
+| Companion | — | **Study companion**: optional animated SVG mascot (idle/study/reward moods), dream-goal vision board (URL or uploaded photos + motto), daily stats, streak, reward status, on-demand AI study hints |
+| Landing page | Purple M3 page | Full DS redesign — navy/ochre, zero emojis (inline SVG icons), real install links, Ollama-first AI section |
+| Marketing copy | Taglines inside extension UI | Removed — labels only |
+| Repo hygiene | — | README modeled on top OSS projects, repo description + topics set via `gh`, commits authored as `Anonyoumss` |
 
 ---
 
@@ -181,8 +206,9 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v2.0.0` pushed → Release workflow builds `studyslicer-v2.0.0.zip` |
-| Prior release | `v1.0.0` (superseded) |
+| Tag | `v0.0.3-alpha` pushed → Release workflow builds `studyslicer-v0.0.3-alpha.zip` |
+| Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
+| Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |
 | Pages | Live at https://anonyoumss.github.io/studyslicer/ (`docs/` on master) |
 | License | MIT (`LICENSE`) |

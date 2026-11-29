@@ -1,25 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
-  BookOpen,
   CheckCircle2,
   Download,
   Flame,
+  ImagePlus,
   Lock,
+  Monitor,
+  Moon,
   RefreshCw,
   Search,
   Settings2,
   ShieldAlert,
   Sparkles,
+  Sun,
   Trash2,
   Wifi,
   WifiOff,
+  X,
   XCircle,
 } from 'lucide-react';
-import { ChipInput, Field, HoldToConfirm, ModelPicker, SegmentedControl } from './components';
-import { ALLOW_PRESETS, MODE_LABELS } from '../shared/knowledge';
+import { ChipInput, Field, ModelPicker, SegmentedControl } from './components';
+import {
+  ALLOW_PRESETS,
+  DOMAIN_SUGGESTIONS,
+  MODE_LABELS,
+  SESSION_END_REASONS,
+  TOPIC_SUGGESTIONS,
+} from '../shared/knowledge';
+import { applyTheme, resolveMode } from '../shared/theme';
 import type { ConcreteProvider } from '../shared/types';
 import type {
   Analytics,
@@ -33,19 +44,16 @@ const SPRING = { type: 'spring' as const, stiffness: 700, damping: 47 };
 
 type Tab = 'log' | 'analytics' | 'settings';
 
-const TOPIC_SUGGESTIONS = [
-  'SAT Math', 'SAT Reading', 'SAT Writing', 'GAT Quantitative', 'GAT Verbal',
-  'Qudrat', 'Qiyas', 'Calculus', 'Physics', 'Coding', 'Biology', 'Essay Writing',
+const ACCENT_OPTIONS = [
+  { id: 'navy' as const, label: 'Academic Navy', hex: '#1C2B4A' },
+  { id: 'ochre' as const, label: 'Warm Ochre', hex: '#B8823F' },
 ];
 
-const ACCENT_PRESETS = ['#6750A4', '#006A6A', '#984061', '#825500', '#0061A4', '#3B5BA5'];
-
 const PROVIDER_OPTIONS = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'gemini', label: 'Gemini' },
+  { id: 'gemini', label: 'Google Gemini' },
+  { id: 'ollama', label: 'Ollama Local' },
   { id: 'openai', label: 'OpenAI' },
-  { id: 'anthropic', label: 'Claude' },
-  { id: 'ollama', label: 'Ollama' },
+  { id: 'anthropic', label: 'Anthropic Claude' },
 ] as const;
 
 function fmtDur(sec?: number): string {
@@ -78,6 +86,8 @@ export default function App() {
   const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked' | 'search'>('all');
   const [saved, setSaved] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [endReason, setEndReason] = useState<string>('');
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const [log, an, st, llm, sum, sk] = await Promise.all([
@@ -100,6 +110,14 @@ export default function App() {
     void load();
   }, [load]);
 
+  // Live theme: re-apply tokens whenever dark mode / accent / language changes.
+  useEffect(() => {
+    if (!settings) return;
+    applyTheme(document.documentElement, settings.accent, resolveMode(settings.darkMode));
+    document.documentElement.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = settings.language === 'ar' ? 'ar' : 'en';
+  }, [settings?.darkMode, settings?.accent, settings?.language]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const filtered = useMemo(
     () =>
       entries.filter((e) => {
@@ -116,7 +134,10 @@ export default function App() {
 
   const saveSettings = useCallback(async () => {
     if (!settings) return;
-    await chrome.runtime.sendMessage({ type: 'SET_SETTINGS', settings });
+    // Keep the legacy single-key field in sync with the rotation pool.
+    const patch = { ...settings };
+    if (patch.geminiApiKeys?.length) patch.geminiApiKey = patch.geminiApiKeys[0];
+    await chrome.runtime.sendMessage({ type: 'SET_SETTINGS', settings: patch });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     void chrome.runtime.sendMessage({ type: 'PROBE_LLM' }).then((r) => {
@@ -141,9 +162,11 @@ export default function App() {
   }, [load]);
 
   const endSession = useCallback(async () => {
-    await chrome.runtime.sendMessage({ type: 'SET_FOCUS_MODE', mode: null });
+    if (!endReason) return;
+    await chrome.runtime.sendMessage({ type: 'END_SESSION', reason: endReason });
     setSession(null);
-  }, []);
+    setEndReason('');
+  }, [endReason]);
 
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((s) => (s ? { ...s, [key]: value } : s));
@@ -153,23 +176,66 @@ export default function App() {
     ? Math.floor((Date.now() - session.startedAt) / 1000)
     : 0;
 
+  const addDreamImage = useCallback((dataUrl: string) => {
+    setSettings((s) => {
+      if (!s) return s;
+      const imgs = s.companionDreamImages.filter((i) => !i.startsWith('data:'));
+      const uploads = s.companionDreamImages.filter((i) => i.startsWith('data:'));
+      if (uploads.length >= 6) return s;
+      return { ...s, companionDreamImages: [...imgs, ...uploads, dataUrl] };
+    });
+  }, []);
+
+  const onDreamFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') addDreamImage(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }, [addDreamImage]);
+
   const renderProviderFields = (p: ConcreteProvider) => {
     if (!settings) return null;
-    const keyField = `${p}ApiKey` as keyof Settings;
     const modelField = `${p}Model` as keyof Settings;
     return (
       <div key={p} className="provider-block">
         <h4 className="provider-name">
-          {p === 'gemini' ? 'Google Gemini' : p === 'openai' ? 'OpenAI (ChatGPT)' : p === 'anthropic' ? 'Anthropic (Claude)' : 'Local Ollama'}
+          {p === 'gemini' ? 'Google Gemini' : p === 'openai' ? 'OpenAI' : p === 'anthropic' ? 'Anthropic Claude' : 'Ollama Local'}
         </h4>
-        {p !== 'ollama' && (
+        {p === 'gemini' && (
+          <Field label="API keys">
+            <ChipInput
+              values={settings.geminiApiKeys}
+              onChange={(v) => {
+                update('geminiApiKeys', v);
+                if (v.length) update('geminiApiKey', v[0]);
+              }}
+              placeholder="AIza… — add multiple keys for automatic rotation"
+            />
+          </Field>
+        )}
+        {p === 'openai' && (
           <Field label="API key">
             <input
               className="input mono"
               type="password"
-              placeholder={p === 'gemini' ? 'AIza…' : p === 'openai' ? 'sk-…' : 'sk-ant-…'}
-              value={(settings[keyField] as string) ?? ''}
-              onChange={(e) => update(keyField, e.target.value)}
+              placeholder="sk-…"
+              value={settings.openaiApiKey}
+              onChange={(e) => update('openaiApiKey', e.target.value)}
+            />
+          </Field>
+        )}
+        {p === 'anthropic' && (
+          <Field label="API key">
+            <input
+              className="input mono"
+              type="password"
+              placeholder="sk-ant-…"
+              value={settings.anthropicApiKey}
+              onChange={(e) => update('anthropicApiKey', e.target.value)}
             />
           </Field>
         )}
@@ -194,27 +260,28 @@ export default function App() {
   };
 
   const visibleProviders: ConcreteProvider[] =
-    settings?.provider === 'auto'
-      ? ['gemini', 'openai', 'anthropic', 'ollama']
-      : settings?.provider === 'ollama' || settings?.provider === 'gemini' || settings?.provider === 'openai' || settings?.provider === 'anthropic'
-        ? [settings.provider as ConcreteProvider]
-        : [];
+    settings?.provider === 'auto' || !settings?.provider
+      ? ['gemini', 'ollama', 'openai', 'anthropic']
+      : [settings.provider as ConcreteProvider];
+
+  const dreamUrls = (settings?.companionDreamImages ?? []).filter((i) => !i.startsWith('data:'));
+  const dreamUploads = (settings?.companionDreamImages ?? []).filter((i) => i.startsWith('data:'));
 
   return (
     <div className="dash">
       <header className="dash-header">
         <div className="dash-logo">
-          <BookOpen size={26} />
+          <img src={chrome.runtime.getURL('icons/icon48.png')} alt="" />
         </div>
         <div>
           <h1 className="dash-title">StudySlicer</h1>
           <p className="dash-sub">
             {session
-              ? `${MODE_LABELS[session.mode]} session active · ${fmtDur(sessionElapsed)} engaged`
-              : 'Activity audit · analytics · configuration'}
+              ? `${MODE_LABELS[session.mode]} session · ${fmtDur(sessionElapsed)} engaged`
+              : 'Activity log · analytics · settings'}
           </p>
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ marginInlineStart: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           {streak > 0 && (
             <span className="chip chip-primary">
               <Flame size={13} /> {streak}d streak
@@ -239,15 +306,15 @@ export default function App() {
 
       <nav className="dash-tabs">
         <button className={`dash-tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>
-          <Search size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+          <Search size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
           Activity Log
         </button>
         <button className={`dash-tab ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
-          <BarChart3 size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+          <BarChart3 size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
           Analytics
         </button>
         <button className={`dash-tab ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
-          <Settings2 size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+          <Settings2 size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
           Settings
         </button>
       </nav>
@@ -260,7 +327,7 @@ export default function App() {
                 {f}
               </button>
             ))}
-            <button className="btn btn-tonal" style={{ marginLeft: 'auto', padding: '6px 14px' }} onClick={() => void load()}>
+            <button className="btn btn-tonal" style={{ marginInlineStart: 'auto', padding: '6px 14px' }} onClick={() => void load()}>
               <RefreshCw size={13} /> Refresh
             </button>
           </div>
@@ -275,9 +342,9 @@ export default function App() {
                   {e.kind === 'search' ? (
                     <Search size={16} className="muted" />
                   ) : e.verdict === 'BLOCKED' ? (
-                    <ShieldAlert size={16} style={{ color: 'var(--md-error, #ba1a1a)' }} />
+                    <ShieldAlert size={16} style={{ color: 'var(--danger)' }} />
                   ) : (
-                    <CheckCircle2 size={16} style={{ color: 'var(--md-tertiary, #7d5260)' }} />
+                    <CheckCircle2 size={16} style={{ color: 'var(--success)' }} />
                   )}
                   <div className="log-main">
                     <div className="log-title">{e.query ? `“${e.query}”` : e.title || e.url}</div>
@@ -292,8 +359,8 @@ export default function App() {
                       {e.verdict}
                     </span>
                   )}
-                  <span className="log-dur mono">{fmtDur(e.durationSeconds)}</span>
-                  <span className="log-time mono">{fmtTime(e.timestamp)}</span>
+                  <span className="log-dur mono"><span className="ds-ltr">{fmtDur(e.durationSeconds)}</span></span>
+                  <span className="log-time mono"><span className="ds-ltr">{fmtTime(e.timestamp)}</span></span>
                 </motion.div>
               ))}
             </div>
@@ -304,12 +371,12 @@ export default function App() {
       {tab === 'analytics' && analytics && (
         <motion.div className="dash-grid" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={SPRING}>
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Study time by category · {analytics.days}d</h3>
+            <h3 style={{ marginTop: 0 }}>Study time by category · <span className="ds-ltr">{analytics.days}d</span></h3>
             <p className="muted" style={{ fontSize: 12 }}>
-              Engaged: <strong className="mono">{fmtDur(analytics.allowedSeconds)}</strong> ·{' '}
-              Distracted: <strong className="mono">{fmtDur(analytics.blockedSeconds)}</strong> ·{' '}
-              Block rate: <strong className="mono">{fmtPct(analytics.blockRate)}</strong> ·{' '}
-              Searches today: <strong className="mono">{analytics.searchesToday}</strong>
+              Engaged: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.allowedSeconds)}</span></strong> ·{' '}
+              Distracted: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.blockedSeconds)}</span></strong> ·{' '}
+              Block rate: <strong className="mono"><span className="ds-ltr">{fmtPct(analytics.blockRate)}</span></strong> ·{' '}
+              Searches today: <strong className="mono"><span className="ds-ltr">{analytics.searchesToday}</span></strong>
             </p>
             <div style={{ marginTop: 18 }}>
               {analytics.byCategory.length === 0 && <p className="muted">No slices recorded in this window yet.</p>}
@@ -319,7 +386,7 @@ export default function App() {
                   <div className="bar-track">
                     <div className="bar-fill" style={{ width: `${(c.seconds / maxCatSeconds) * 100}%` }} />
                   </div>
-                  <span className="bar-val mono">{fmtDur(c.seconds)} · {fmtPct(c.share)}</span>
+                  <span className="bar-val mono"><span className="ds-ltr">{fmtDur(c.seconds)} · {fmtPct(c.share)}</span></span>
                 </div>
               ))}
             </div>
@@ -333,11 +400,11 @@ export default function App() {
               return (
                 <div key={d.date} style={{ marginBottom: 10 }}>
                   <div className="day-row" style={{ borderBottom: 'none', paddingBottom: 2 }}>
-                    <span className="mono">{d.date}</span>
+                    <span className="mono"><span className="ds-ltr">{d.date}</span></span>
                     <span>
-                      <span className="mono" style={{ color: 'var(--md-tertiary, #7d5260)' }}>{fmtDur(d.allowedSeconds)}</span>
+                      <span className="mono" style={{ color: 'var(--success)' }}><span className="ds-ltr">{fmtDur(d.allowedSeconds)}</span></span>
                       {' / '}
-                      <span className="mono" style={{ color: 'var(--md-error, #ba1a1a)' }}>{fmtDur(d.blockedSeconds)}</span>
+                      <span className="mono" style={{ color: 'var(--danger)' }}><span className="ds-ltr">{fmtDur(d.blockedSeconds)}</span></span>
                     </span>
                   </div>
                   <div className="bar-track" style={{ height: 8 }}>
@@ -347,9 +414,6 @@ export default function App() {
                 </div>
               );
             })}
-            <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>
-              allowed (teal) / blocked (red) per day
-            </p>
           </section>
         </motion.div>
       )}
@@ -358,26 +422,41 @@ export default function App() {
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={SPRING} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {/* Focus session control */}
           <section className="card session-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div className="popup-logo" style={{ width: 40, height: 40 }}>
-                <Lock size={20} />
+                <Lock size={18} />
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
                 <h3 style={{ margin: 0 }}>
                   {session ? `${MODE_LABELS[session.mode]} session` : 'No active session'}
                 </h3>
                 <p className="muted" style={{ fontSize: 12, margin: '2px 0 0' }}>
                   {session
                     ? `Engaged ${fmtDur(sessionElapsed)} · ${session.mode === 'custom' && session.topics?.length ? session.topics.join(', ') : 'preset topics'}`
-                    : 'Sessions can only be ended here — the popup has no exit.'}
+                    : 'Sessions end here only.'}
                 </p>
               </div>
               {session && (
-                <HoldToConfirm
-                  label="Hold to end"
-                  holdMs={2500}
-                  onConfirm={() => void endSession()}
-                />
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select
+                    className="input"
+                    style={{ width: 'auto', padding: '7px 10px', fontSize: 12 }}
+                    value={endReason}
+                    onChange={(e) => setEndReason(e.target.value)}
+                  >
+                    <option value="">End reason…</option>
+                    {SESSION_END_REASONS.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-danger"
+                    disabled={!endReason}
+                    onClick={() => void endSession()}
+                  >
+                    End session
+                  </button>
+                </div>
               )}
             </div>
           </section>
@@ -385,20 +464,20 @@ export default function App() {
           {/* AI providers */}
           <section className="card">
             <h3 style={{ marginTop: 0 }}>
-              <Sparkles size={16} style={{ verticalAlign: -2, marginRight: 6 }} />
-              AI judge providers
+              <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
+              AI provider
             </h3>
             <Field label="Provider">
-              <SegmentedControl
-                options={PROVIDER_OPTIONS.map((p) => ({ id: p.id, label: p.label }))}
-                value={settings.provider}
-                onChange={(v) => update('provider', v)}
-              />
+              <select
+                className="input"
+                value={settings.provider === 'auto' ? 'gemini' : settings.provider}
+                onChange={(e) => update('provider', e.target.value as Settings['provider'])}
+              >
+                {PROVIDER_OPTIONS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </select>
             </Field>
-            <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-              Auto tries Gemini → OpenAI → Anthropic → Ollama. The offline keyword cache keeps
-              working when every provider is unreachable.
-            </p>
             <div className="settings-grid" style={{ marginTop: 8 }}>
               {visibleProviders.map((p) => (
                 <div key={p}>{renderProviderFields(p)}</div>
@@ -438,8 +517,8 @@ export default function App() {
 
           {/* Study configuration */}
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Study configuration</h3>
-            <Field label="Study topics" hint="Press Enter to add a topic chip. Used by Custom sessions and to expand the offline keyword cache.">
+            <h3 style={{ marginTop: 0 }}>Study topics</h3>
+            <Field label="Custom topics">
               <ChipInput
                 values={settings.customTopics}
                 onChange={(v) => update('customTopics', v)}
@@ -448,7 +527,7 @@ export default function App() {
               />
             </Field>
 
-            <Field label="Always-allowed presets" hint="These domains bypass AI blocking entirely — timers, calculators, dictionaries and official exam portals.">
+            <Field label="Always-allowed presets">
               <div className="preset-grid">
                 {ALLOW_PRESETS.map((p) => {
                   const on = settings.presetAllowlist.includes(p.id);
@@ -474,54 +553,175 @@ export default function App() {
               </div>
             </Field>
 
-            <Field label="Custom always-allowed domains" hint="One domain per chip — e.g. khanacademy.org">
+            <Field label="Custom always-allowed domains">
               <ChipInput
                 values={settings.allowedDomains}
                 onChange={(v) => update('allowedDomains', v)}
+                suggestions={DOMAIN_SUGGESTIONS}
                 placeholder="domain.com…"
               />
             </Field>
+          </section>
 
+          {/* Appearance */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>Appearance</h3>
             <div className="settings-grid">
-              <Field label="Theme" hint="Animated M3 Expressive switcher">
+              <Field label="Theme">
                 <SegmentedControl
                   options={[
-                    { id: 'light', label: 'Light' },
-                    { id: 'dark', label: 'Dark' },
-                    { id: 'system', label: 'Auto' },
+                    { id: 'light', label: 'Paper', icon: <Sun size={13} /> },
+                    { id: 'dark', label: 'Slate', icon: <Moon size={13} /> },
+                    { id: 'system', label: 'Auto', icon: <Monitor size={13} /> },
                   ]}
                   value={settings.darkMode}
                   onChange={(v) => update('darkMode', v)}
                 />
               </Field>
-              <Field label="Theme Accent Color" hint="Generates your full Material 3 palette automatically.">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  {ACCENT_PRESETS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`swatch ${settings.seedColor.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
-                      style={{ background: c }}
-                      onClick={() => update('seedColor', c)}
-                      aria-label={`Accent ${c}`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={settings.seedColor}
-                    onChange={(e) => update('seedColor', e.target.value)}
-                    style={{ width: 40, height: 40, border: 'none', borderRadius: 12, cursor: 'pointer', background: 'none', padding: 0 }}
-                    aria-label="Custom accent color"
-                  />
-                  <input
-                    className="input mono"
-                    style={{ width: 104 }}
-                    value={settings.seedColor}
-                    onChange={(e) => update('seedColor', e.target.value)}
-                  />
-                </div>
+              <Field label="Interface language">
+                <SegmentedControl
+                  options={[
+                    { id: 'en', label: 'English' },
+                    { id: 'ar', label: 'العربية' },
+                  ]}
+                  value={settings.language}
+                  onChange={(v) => update('language', v)}
+                />
               </Field>
             </div>
+            <Field label="Brand accent">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {ACCENT_OPTIONS.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className={`swatch ${settings.accent === a.id ? 'active' : ''}`}
+                    style={{ background: a.hex }}
+                    onClick={() => update('accent', a.id)}
+                    aria-label={a.label}
+                    title={a.label}
+                  />
+                ))}
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {ACCENT_OPTIONS.find((a) => a.id === settings.accent)?.label}
+                </span>
+              </div>
+            </Field>
+          </section>
+
+          {/* Quiet hours */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>Quiet hours</h3>
+            <div className="quiet-row">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={settings.quietHours.enabled}
+                  onChange={(e) =>
+                    update('quietHours', { ...settings.quietHours, enabled: e.target.checked })
+                  }
+                />
+                Auto-unlock sessions during quiet hours
+              </label>
+              {settings.quietHours.enabled && (
+                <>
+                  <input
+                    type="time"
+                    value={settings.quietHours.start}
+                    onChange={(e) =>
+                      update('quietHours', { ...settings.quietHours, start: e.target.value })
+                    }
+                  />
+                  <span className="muted" style={{ fontSize: 12 }}>to</span>
+                  <input
+                    type="time"
+                    value={settings.quietHours.end}
+                    onChange={(e) =>
+                      update('quietHours', { ...settings.quietHours, end: e.target.value })
+                    }
+                  />
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* Study companion */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>
+              <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
+              Study companion
+            </h3>
+            <div className="preset-grid" style={{ marginBottom: 14 }}>
+              <button
+                type="button"
+                className={`preset-chip ${settings.companionEnabled ? 'on' : ''}`}
+                onClick={() => update('companionEnabled', !settings.companionEnabled)}
+              >
+                {settings.companionEnabled ? '✓ ' : ''}Corner companion enabled
+              </button>
+            </div>
+            {settings.companionEnabled && (
+              <>
+                <Field label="Motivational line">
+                  <input
+                    className="input"
+                    value={settings.companionMotto}
+                    onChange={(e) => update('companionMotto', e.target.value)}
+                    placeholder="Keep walking — KFUPM is waiting"
+                  />
+                </Field>
+                <Field label="Dream goal photos">
+                  <ChipInput
+                    values={dreamUrls}
+                    onChange={(v) => {
+                      const uploads = settings.companionDreamImages.filter((i) => i.startsWith('data:'));
+                      update('companionDreamImages', [...v, ...uploads]);
+                    }}
+                    placeholder="Image URL…"
+                  />
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={onDreamFile}
+                    />
+                    <button type="button" className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={() => fileRef.current?.click()}>
+                      <ImagePlus size={14} /> Upload photo
+                    </button>
+                    {dreamUploads.map((src, i) => (
+                      <span key={i} style={{ position: 'relative', display: 'inline-block' }}>
+                        <img
+                          src={src}
+                          alt=""
+                          style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove photo"
+                          onClick={() =>
+                            update('companionDreamImages', [
+                              ...dreamUrls,
+                              ...dreamUploads.filter((_, j) => j !== i),
+                            ])
+                          }
+                          style={{
+                            position: 'absolute', top: -6, insetInlineEnd: -6,
+                            width: 18, height: 18, borderRadius: '50%',
+                            border: '1px solid var(--border)', background: 'var(--surface)',
+                            color: 'var(--text)', cursor: 'pointer',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                          }}
+                        >
+                          <X size={10} strokeWidth={3} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </Field>
+              </>
+            )}
           </section>
         </motion.div>
       )}

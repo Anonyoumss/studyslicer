@@ -1,6 +1,6 @@
 {
   "name": "studyslicer",
-  "version": "2.0.0",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,10 +11,11 @@
     "zip": "cd dist && zip -r ../studyslicer.zip . -x '*.map'"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.2.5",
-    "@fontsource-variable/plus-jakarta-sans": "^5.2.5",
-    "@fontsource-variable/roboto-flex": "^5.2.5",
-    "@material/material-color-utilities": "^0.3.0",
+    "@fontsource/amiri": "^5.3.0",
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
     "dexie": "^4.0.11",
     "framer-motion": "^12.23.0",
     "lucide-react": "^0.525.0",

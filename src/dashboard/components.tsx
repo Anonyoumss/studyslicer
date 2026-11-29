@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { MODEL_CATALOG } from '../shared/llm';
@@ -95,12 +95,13 @@ export function ChipInput({ values, onChange, suggestions = [], placeholder }: C
 // ── M3 Expressive segmented control (animated sliding thumb) ────────────────
 
 interface SegmentedProps<T extends string> {
-  options: { id: T; label: string }[];
+  options: { id: T; label: string; icon?: React.ReactNode }[];
   value: T;
   onChange: (v: T) => void;
 }
 
 export function SegmentedControl<T extends string>({ options, value, onChange }: SegmentedProps<T>) {
+  const uid = useId();
   return (
     <div className="pill-segmented m3-segmented">
       {options.map((o) => (
@@ -111,12 +112,15 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
         >
           {value === o.id && (
             <motion.span
-              layoutId="seg-thumb"
+              layoutId={`seg-thumb-${uid}`}
               className="seg-thumb"
               transition={SPRING}
             />
           )}
-          <span className="seg-label">{o.label}</span>
+          <span className="seg-label">
+            {o.icon}
+            {o.label}
+          </span>
         </button>
       ))}
     </div>

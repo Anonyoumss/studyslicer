@@ -4,12 +4,12 @@ import {
   BookOpen,
   Brain,
   Clock,
-  Layers,
+  Flame,
   LayoutDashboard,
   Lock,
   ShieldCheck,
-  Sparkles,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { MODE_LABELS } from '../shared/knowledge';
 import { getLiveSummary, getSettings } from '../shared/settings';
@@ -27,9 +27,13 @@ const FOCUS_BLOCK_SECONDS = 50 * 60;
 
 const MODES: { id: SessionMode; icon: typeof BookOpen }[] = [
   { id: 'sat', icon: BookOpen },
+  { id: 'saat', icon: BookOpen },
   { id: 'gat', icon: ShieldCheck },
-  { id: 'both', icon: Layers },
-  { id: 'custom', icon: Sparkles },
+  { id: 'kfupm', icon: ShieldCheck },
+  { id: 'step', icon: BookOpen },
+  { id: 'ielts', icon: BookOpen },
+  { id: 'toefl', icon: BookOpen },
+  { id: 'custom', icon: BookOpen },
 ];
 
 function fmt(seconds: number): string {
@@ -69,6 +73,9 @@ export default function App() {
   const [tabVerdict, setTabVerdict] = useState<VerdictResult | null>(null);
   const [tabUrl, setTabUrl] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [customDraft, setCustomDraft] = useState('');
+  const [customTopics, setCustomTopics] = useState<string[]>([]);
+  const [customEditorOpen, setCustomEditorOpen] = useState(false);
 
   // Instant render path: liveSummary is already in storage — paint immediately.
   useEffect(() => {
@@ -81,12 +88,14 @@ export default function App() {
               elapsedSeconds: summary.elapsedSeconds,
               todayStats: summary.todayStats,
               llmStatus: summary.llmStatus,
+              pomodoro: summary.pomodoro,
             }
           : {
               session: summary.session,
               elapsedSeconds: summary.elapsedSeconds,
               todayStats: summary.todayStats,
               llmStatus: summary.llmStatus,
+              pomodoro: summary.pomodoro,
             },
       );
     }
@@ -100,6 +109,7 @@ export default function App() {
     if (res.ok && res.state) setState(res.state);
     const st = await getSettings();
     setSettings(st);
+    setCustomTopics(st.customTopics);
 
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -132,13 +142,53 @@ export default function App() {
 
   const startMode = useCallback(
     async (mode: SessionMode) => {
-      const topics =
-        mode === 'custom' ? (settings?.customTopics ?? []) : undefined;
-      await chrome.runtime.sendMessage({ type: 'SET_FOCUS_MODE', mode, topics });
+      if (mode === 'custom') {
+        // Inline editor: use saved topics if present, else open the quick bar.
+        const saved = settings?.customTopics ?? customTopics;
+        if (saved.length === 0 && !customEditorOpen) {
+          setCustomEditorOpen(true);
+          return;
+        }
+        await chrome.runtime.sendMessage({
+          type: 'SET_FOCUS_MODE',
+          mode,
+          topics: saved.length ? saved : customTopics,
+        });
+      } else {
+        await chrome.runtime.sendMessage({ type: 'SET_FOCUS_MODE', mode });
+      }
       await refresh();
     },
-    [refresh, settings],
+    [refresh, settings, customTopics, customEditorOpen],
   );
+
+  const addCustomTopic = useCallback(() => {
+    const v = customDraft.trim();
+    if (!v) return;
+    if (!customTopics.some((t) => t.toLowerCase() === v.toLowerCase())) {
+      setCustomTopics([...customTopics, v]);
+    }
+    setCustomDraft('');
+  }, [customDraft, customTopics]);
+
+  const removeCustomTopic = useCallback((v: string) => {
+    setCustomTopics((ts) => ts.filter((t) => t !== v));
+  }, []);
+
+  const startCustomWithTopics = useCallback(async () => {
+    const topics = customTopics.length ? customTopics : settings?.customTopics ?? [];
+    if (!topics.length) return;
+    // Persist quick-added topics so the dashboard sees them too.
+    if (settings && customTopics.length) {
+      await chrome.runtime.sendMessage({
+        type: 'SET_SETTINGS',
+        settings: { customTopics },
+      });
+    }
+    await chrome.runtime.sendMessage({ type: 'SET_FOCUS_MODE', mode: 'custom', topics });
+    setCustomEditorOpen(false);
+    await refresh();
+  }, [customTopics, settings, refresh]);
 
   const openDashboard = useCallback(() => {
     void chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
@@ -146,13 +196,16 @@ export default function App() {
   }, []);
 
   const session = state?.session ?? null;
+  const pomodoro = state?.pomodoro ?? summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 };
+  const rewardActive = pomodoro.rewardUntil > now;
+  const rewardMins = rewardActive ? Math.ceil((pomodoro.rewardUntil - now) / 60000) : 0;
+
   const elapsedBase = state?.elapsedSeconds ?? summary?.elapsedSeconds ?? 0;
-  // elapsedSeconds is refreshed every 5s; tick locally between refreshes.
   const elapsed = session
     ? elapsedBase + Math.floor((now - (summary?.updatedAt ?? now)) / 1000)
     : 0;
   const ringProgress = session ? Math.min(1, (elapsed % FOCUS_BLOCK_SECONDS) / FOCUS_BLOCK_SECONDS) : 0;
-  const R = 78;
+  const R = 74;
   const CIRC = 2 * Math.PI * R;
 
   const llm: LlmStatus = state?.llmStatus ?? summary?.llmStatus ?? { provider: 'auto', reachable: null, lastChecked: 0 };
@@ -165,20 +218,18 @@ export default function App() {
         ? 'AI offline · heuristics'
         : 'Checking AI…';
 
-  const customTopics = settings?.customTopics ?? [];
-  const customReady = customTopics.length > 0;
+  const customReady = (settings?.customTopics.length ?? 0) > 0 || customTopics.length > 0;
 
   return (
     <>
       <div className="popup-header">
         <div className="popup-logo">
-          <BookOpen size={24} />
+          <img src={chrome.runtime.getURL('icons/icon48.png')} alt="" />
         </div>
         <div>
           <h1 className="popup-title">StudySlicer</h1>
-          <p className="popup-subtitle">Focus sessions · SAT · GAT · custom topics</p>
         </div>
-        {session && <Lock size={16} className="muted" style={{ marginLeft: 'auto' }} />}
+        {session && <Lock size={15} className="muted" style={{ marginInlineStart: 'auto' }} />}
       </div>
 
       <div className="popup-scroll">
@@ -187,21 +238,15 @@ export default function App() {
           <div className="mode-grid">
             {MODES.map(({ id, icon: Icon }) => {
               const active = session?.mode === id;
-              const disabled = id === 'custom' && !customReady && !active;
               return (
                 <motion.button
                   key={id}
-                  className={`mode-btn ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}`}
-                  whileTap={disabled ? undefined : { scale: 0.94 }}
+                  className={`mode-btn ${active ? 'active' : ''}`}
+                  whileTap={{ scale: 0.95 }}
                   transition={SPRING}
-                  onClick={() => !disabled && void startMode(id)}
-                  title={
-                    id === 'custom' && !customReady
-                      ? 'Add custom topics in Dashboard → Settings first'
-                      : MODE_LABELS[id]
-                  }
+                  onClick={() => void startMode(id)}
                 >
-                  <Icon size={18} />
+                  <Icon size={16} />
                   <span>{MODE_LABELS[id]}</span>
                 </motion.button>
               );
@@ -209,14 +254,56 @@ export default function App() {
           </div>
           {session ? (
             <p className="session-locked-note">
-              <Lock size={12} /> Session locked — end it in Dashboard → Settings.
+              <Lock size={12} /> End sessions in Dashboard → Settings.
               {session.mode === 'custom' && session.topics?.length ? (
                 <span className="session-topics"> · {session.topics.slice(0, 3).join(', ')}{session.topics.length > 3 ? '…' : ''}</span>
               ) : null}
             </p>
+          ) : customEditorOpen ? (
+            <div className="custom-editor">
+              <div className="chip-field">
+                {customTopics.map((t) => (
+                  <span key={t} className="topic-chip">
+                    {t}
+                    <button type="button" onClick={() => removeCustomTopic(t)} aria-label={`Remove ${t}`}>
+                      <X size={10} strokeWidth={3} />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  className="chip-input"
+                  value={customDraft}
+                  placeholder={customTopics.length ? '' : 'Add a topic, press Enter…'}
+                  onChange={(e) => setCustomDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      addCustomTopic();
+                    }
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  className="btn btn-primary"
+                  style={{ flex: 1, padding: '8px 0', fontSize: 12 }}
+                  disabled={customTopics.length === 0}
+                  onClick={() => void startCustomWithTopics()}
+                >
+                  Start custom session
+                </button>
+                <button
+                  className="btn btn-tonal"
+                  style={{ padding: '8px 14px', fontSize: 12 }}
+                  onClick={() => setCustomEditorOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           ) : (
-            <p className="muted" style={{ fontSize: 12, margin: '10px 4px 0', textAlign: 'center' }}>
-              Every page is checked against your session topics.
+            <p className="muted" style={{ fontSize: 12, margin: '10px 2px 0', textAlign: 'center' }}>
+              {customReady ? 'Pick a test above, or Custom for your own topics.' : 'Pick a test above — Custom lets you type topics inline.'}
             </p>
           )}
         </div>
@@ -224,23 +311,28 @@ export default function App() {
         {/* Timer */}
         <div className="card timer-wrap">
           <div className="timer-ring">
-            <svg width="180" height="180" viewBox="0 0 180 180">
-              <circle cx="90" cy="90" r={R} fill="none"
-                stroke="var(--md-surface-container-highest, #e6e0e9)" strokeWidth="10" />
-              <motion.circle cx="90" cy="90" r={R} fill="none"
-                stroke="var(--md-primary, #6750a4)" strokeWidth="10" strokeLinecap="round"
+            <svg width="168" height="168" viewBox="0 0 168 168">
+              <circle cx="84" cy="84" r={R} fill="none"
+                stroke="var(--bg-sunken)" strokeWidth="8" />
+              <motion.circle cx="84" cy="84" r={R} fill="none"
+                stroke={rewardActive ? 'var(--highlight)' : 'var(--accent)'} strokeWidth="8" strokeLinecap="round"
                 strokeDasharray={CIRC}
-                animate={{ strokeDashoffset: CIRC * (1 - ringProgress) }}
+                animate={{ strokeDashoffset: CIRC * (1 - (rewardActive ? 1 : ringProgress)) }}
                 transition={SPRING} />
             </svg>
             <div className="timer-center">
-              <div className="timer-value mono">{session ? fmt(elapsed) : '00:00'}</div>
-              <div className="timer-label">{session ? 'engaged' : 'idle'}</div>
+              <div className="timer-value mono"><span className="ds-ltr">{session ? fmt(elapsed) : '00:00'}</span></div>
+              <div className="timer-label">{rewardActive ? `reward · ${rewardMins}m` : session ? 'engaged' : 'idle'}</div>
             </div>
           </div>
-          {session && (
+          {session && !rewardActive && (
             <span className="chip chip-primary timer-mode">
-              <Clock size={12} /> {MODE_LABELS[session.mode]} · counts only while you're active
+              <Clock size={12} /> {MODE_LABELS[session.mode]}
+            </span>
+          )}
+          {rewardActive && (
+            <span className="chip chip-highlight reward-badge">
+              <Flame size={12} /> Reward break — {rewardMins}m left
             </span>
           )}
         </div>
@@ -249,7 +341,7 @@ export default function App() {
         <div className={`ai-pill ${aiClass}`}>
           {llm.reachable === false ? <WifiOff size={14} /> : llm.reachable === true ? <Brain size={14} /> : <ShieldCheck size={14} />}
           <span>{aiLabel}</span>
-          {llm.model && <span style={{ opacity: 0.7, fontWeight: 500 }}>· {llm.model}</span>}
+          {llm.model && <span className="ds-ltr" style={{ opacity: 0.7, fontWeight: 500 }}>· {llm.model}</span>}
         </div>
 
         {/* Current page verdict */}
@@ -262,26 +354,26 @@ export default function App() {
             ) : (
               <span className="chip chip-neutral">…</span>
             )}
-            <span className="url">{tabUrl}</span>
+            <span className="url ds-ltr">{tabUrl}</span>
           </div>
         )}
 
         {/* Quick stats */}
         <div className="stat-grid">
           <div className="stat-card">
-            <div className="stat-value mono">{state?.todayStats.searches ?? summary?.todayStats.searches ?? 0}</div>
+            <div className="stat-value"><span className="ds-ltr">{state?.todayStats.searches ?? summary?.todayStats.searches ?? 0}</span></div>
             <div className="stat-label">Searches today</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value mono">{state?.todayStats.blocked ?? summary?.todayStats.blocked ?? 0}</div>
+            <div className="stat-value"><span className="ds-ltr">{state?.todayStats.blocked ?? summary?.todayStats.blocked ?? 0}</span></div>
             <div className="stat-label">Blocked</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value mono">{fmtHMS(state?.todayStats.allowedSeconds ?? summary?.todayStats.allowedSeconds ?? 0)}</div>
+            <div className="stat-value"><span className="ds-ltr">{fmtHMS(state?.todayStats.allowedSeconds ?? summary?.todayStats.allowedSeconds ?? 0)}</span></div>
             <div className="stat-label">Studied</div>
           </div>
           <div className="stat-card">
-            <div className="stat-value mono">{fmtHMS(state?.todayStats.blockedSeconds ?? summary?.todayStats.blockedSeconds ?? 0)}</div>
+            <div className="stat-value"><span className="ds-ltr">{fmtHMS(state?.todayStats.blockedSeconds ?? summary?.todayStats.blockedSeconds ?? 0)}</span></div>
             <div className="stat-label">Distracted</div>
           </div>
         </div>
@@ -289,7 +381,7 @@ export default function App() {
 
       <div className="popup-footer">
         <button className="btn btn-tonal" onClick={openDashboard}>
-          <LayoutDashboard size={15} /> Open dashboard
+          <LayoutDashboard size={15} /> Dashboard
         </button>
       </div>
     </>

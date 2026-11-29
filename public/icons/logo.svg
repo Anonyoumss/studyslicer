@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Distraction ring -->
+  <circle cx="64" cy="64" r="47" fill="none" stroke="#1C2B4A" stroke-width="7" stroke-linecap="round"
+          stroke-dasharray="278 17" transform="rotate(38 64 64)"/>
+  <!-- Prism blade slicing through the ring -->
+  <g transform="rotate(-32 64 64)">
+    <polygon points="64,14 76,64 64,114 52,64" fill="#B8823F"/>
+    <polygon points="64,14 70,64 64,114" fill="#1C2B4A" opacity="0.85"/>
+    <line x1="58" y1="64" x2="70" y2="64" stroke="#F6F5F1" stroke-width="2"/>
+  </g>
+  <!-- Core dot -->
+  <circle cx="64" cy="64" r="7" fill="#1C2B4A"/>
+  <circle cx="64" cy="64" r="3" fill="#B8823F"/>
+</svg>

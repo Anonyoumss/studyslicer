@@ -67,7 +67,7 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
         </div>
         <h1 className="ss-title">Focus Shield</h1>
         <p className="ss-sub">
-          This page was flagged as <strong>{category}</strong> — off-topic for your SAT/GAT session.
+          This page was flagged as <strong>{category}</strong> — off-topic for your active study session.
         </p>
         <p className="ss-reason">{reason}</p>
 
@@ -155,7 +155,7 @@ async function mountOverlay(reason: string, category: Category): Promise<void> {
   mountPoint.style.cssText = 'position:fixed;inset:0;pointer-events:auto;';
   shadow.appendChild(mountPoint);
 
-  applyTheme(hostEl, settings.seedColor, mode);
+  applyTheme(hostEl, settings.accent ?? 'navy', mode);
 
   let streak = 0;
   try {

@@ -4,17 +4,22 @@ import {
   recordOverride,
   refreshLlmStatus,
 } from '../shared/classifier';
+import { generateText } from '../shared/llm';
+import { effectiveSessionTopics } from '../shared/knowledge';
 import {
   getLiveSummary,
   getSession,
   getSettings,
   grantTempPass,
+  recordSessionEnd,
   setSession,
   setSettings,
 } from '../shared/settings';
 import type {
   Analytics,
   Category,
+  CompanionState,
+  ConcreteProvider,
   FocusSession,
   LogEntry,
   Message,
@@ -53,8 +58,50 @@ void rehydrate();
 void updateLiveSummary();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'studyslicer-tick') void tick();
+  if (alarm.name === 'studyslicer-tick') {
+    void tick().then(() => void maybeQuietUnlock());
+  }
 });
+
+// ── Quiet hours: auto-unlock during configured late-night/early-morning ────
+
+function minutesOfDay(d: Date): number {
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+function parseHM(s: string): number {
+  const [h, m] = s.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+async function maybeQuietUnlock(): Promise<void> {
+  const session = await getSession();
+  if (!session) return;
+  const settings = await getSettings();
+  const q = settings.quietHours;
+  if (!q?.enabled) return;
+  const now = minutesOfDay(new Date());
+  const start = parseHM(q.start);
+  const end = parseHM(q.end);
+  const inside = start <= end ? now >= start && now < end : now >= start || now < end;
+  if (!inside) return;
+  await endSession('Quiet hours');
+}
+
+/** End the active session, unblock every tab, and record the reason. */
+async function endSession(reason: string): Promise<void> {
+  await setSession(null);
+  await recordSessionEnd(reason);
+  const tabs = await chrome.tabs.query({});
+  for (const t of tabs) {
+    if (t.id !== undefined) {
+      void chrome.tabs
+        .sendMessage(t.id, { type: 'HIDE_BLOCK', tabId: t.id })
+        .catch(() => {});
+    }
+  }
+  await updateLiveSummary();
+}
 
 // ── Window focus (engagement gating) ────────────────────────────────────────
 
@@ -169,15 +216,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         case 'SET_FOCUS_MODE': {
           if (msg.mode === null) {
-            await setSession(null);
-            const tabs = await chrome.tabs.query({});
-            for (const t of tabs) {
-              if (t.id !== undefined) {
-                void chrome.tabs
-                  .sendMessage(t.id, { type: 'HIDE_BLOCK', tabId: t.id })
-                  .catch(() => {});
-              }
-            }
+            await endSession('Ended from popup');
           } else {
             const session: FocusSession = {
               mode: msg.mode,
@@ -188,6 +227,40 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           }
           await updateLiveSummary();
           sendResponse({ ok: true });
+          break;
+        }
+        case 'END_SESSION': {
+          const reason = (msg.reason ?? '').trim() || 'No reason given';
+          await endSession(reason);
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'GET_COMPANION_STATE': {
+          const [session, settings, summary, streak] = await Promise.all([
+            getSession(),
+            getSettings(),
+            getLiveSummary(),
+            computeStreak(),
+          ]);
+          const topics = effectiveSessionTopics(
+            session?.mode,
+            session?.topics,
+            settings.customTopics,
+          );
+          const state: CompanionState = {
+            session,
+            todayActiveSeconds: summary?.todayStats.allowedSeconds ?? 0,
+            streak,
+            pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 },
+            motto: settings.companionMotto,
+            dreamImages: settings.companionDreamImages,
+            topics,
+          };
+          sendResponse({ ok: true, companion: state });
+          break;
+        }
+        case 'COMPANION_HINT': {
+          sendResponse({ ok: true, hint: await companionHint() });
           break;
         }
         case 'OPEN_DASHBOARD': {
@@ -277,15 +350,54 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
   return true;
 });
 
+// ── Study companion hint ────────────────────────────────────────────────────
+
+const FALLBACK_HINTS = [
+  'Try a 2-minute active recall: close the page and write down everything you remember about this topic.',
+  'Explain the last concept you studied out loud in one sentence — if you can, you know it.',
+  'Do one practice question right now before moving on. Retrieval beats re-reading.',
+  'Take three slow breaths, then answer: what is the single most important idea here?',
+];
+
+async function companionHint(): Promise<string> {
+  const [settings, session] = await Promise.all([getSettings(), getSession()]);
+  const topics = effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics);
+  const prompt = `Give ONE short, practical study hint (max 25 words) to help a student studying: ${topics.slice(0, 6).join(', ') || 'standardized tests'}. No markdown, no preamble — just the hint.`;
+  try {
+    const order =
+      settings.provider === 'auto'
+        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
+        : ([settings.provider] as const);
+    for (const p of order) {
+      if (p !== 'ollama') {
+        const configured =
+          p === 'gemini'
+            ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
+            : p === 'openai'
+              ? !!settings.openaiApiKey
+              : !!settings.anthropicApiKey;
+        if (!configured) continue;
+      }
+      const text = await generateText(p as ConcreteProvider, settings, prompt, 120);
+      const hint = text.trim().replace(/^["']|["']$/g, '');
+      if (hint.length > 5) return hint.slice(0, 300);
+    }
+  } catch {
+    /* fall through to canned hint */
+  }
+  return FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)];
+}
+
 // ── Popup state ─────────────────────────────────────────────────────────────
 
 async function buildPopupState(tabId?: number): Promise<PopupState> {
   const session = await getSession();
   const dayStart = startOfDay();
-  const [slices, searches, llmStatus] = await Promise.all([
+  const [slices, searches, llmStatus, summary] = await Promise.all([
     db.slices.where('timestamp').aboveOrEqual(dayStart).toArray(),
     db.searches.where('timestamp').aboveOrEqual(dayStart).count(),
     refreshLlmStatus(false),
+    getLiveSummary(),
   ]);
 
   const todayStats = {
@@ -313,6 +425,7 @@ async function buildPopupState(tabId?: number): Promise<PopupState> {
     elapsedSeconds: session ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000)) : 0,
     todayStats,
     llmStatus,
+    pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 },
     currentTab,
   };
 }

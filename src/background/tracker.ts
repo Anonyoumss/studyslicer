@@ -1,11 +1,23 @@
 import { db, startOfDay } from '../shared/db';
 import { classify } from '../shared/classifier';
 import { extractSearchQuery } from '../shared/knowledge';
-import { getLlmStatus, getSession, setLiveSummary } from '../shared/settings';
+import {
+  getLlmStatus,
+  getPomodoro,
+  getSession,
+  isRewardActive,
+  setLiveSummary,
+  setPomodoro,
+} from '../shared/settings';
+import {
+  POMODORO_REWARD_MS,
+  POMODORO_WORK_MS,
+} from '../shared/types';
 import type {
   Category,
   LiveSummary,
   PageContext,
+  PomodoroState,
   SessionMode,
   VerdictResult,
 } from '../shared/types';
@@ -85,12 +97,25 @@ async function closeSlice(tab: TrackedTab): Promise<void> {
   await persistSlice(tab);
 }
 
+let pomodoro: PomodoroState = { cycleActiveMs: 0, rewardUntil: 0 };
+let pomodoroLoaded = false;
+
+async function ensurePomodoro(): Promise<PomodoroState> {
+  if (!pomodoroLoaded) {
+    pomodoro = await getPomodoro();
+    pomodoroLoaded = true;
+  }
+  return pomodoro;
+}
+
 function countsTowardStudy(tab: TrackedTab, windowId: number | undefined, now: number): boolean {
   if (focusedWindowId === chrome.windows.WINDOW_ID_NONE) return false;
   if (windowId !== focusedWindowId) return false;
   if (systemIdle) return false;
   // Only ALLOWED pages count as study time.
   if (tab.verdict?.verdict !== 'ALLOWED') return false;
+  // Reward window is a break — it never accrues study seconds.
+  if (isRewardActive(pomodoro, now)) return false;
   // Real engagement: input or playing video within the last 45 s.
   const last = lastActivity.get(tab.tabId) ?? tab.lastTick;
   return now - last < ACTIVITY_WINDOW_MS;
@@ -104,15 +129,34 @@ export async function tick(): Promise<void> {
 
   const active = await activeTabs();
   const focus = await getSession();
+  await ensurePomodoro();
 
+  let anyCounting = false;
   for (const tab of tracked.values()) {
     const windowId = active.get(tab.tabId);
     const isActiveTab = windowId !== undefined;
     if (isActiveTab && focus !== null && countsTowardStudy(tab, windowId, now)) {
       tab.accumulatedMs += dt;
       tab.lastTick = now;
+      anyCounting = true;
       await persistSlice(tab);
     }
+  }
+
+  // Silent 25/5 cycle: verified-active time fills a 25-min work cycle, then
+  // opens a 5-min guilt-free reward window. No notifications, ever.
+  if (anyCounting && !isRewardActive(pomodoro, now)) {
+    pomodoro.cycleActiveMs += dt;
+    if (pomodoro.cycleActiveMs >= POMODORO_WORK_MS) {
+      pomodoro.cycleActiveMs = 0;
+      pomodoro.rewardUntil = now + POMODORO_REWARD_MS;
+    }
+    void setPomodoro(pomodoro);
+  }
+  // Reward expiry cleanup (cycle stays at 0 — next work period starts fresh).
+  if (isRewardActive(pomodoro, now) === false && pomodoro.rewardUntil > 0 && pomodoro.rewardUntil <= now) {
+    pomodoro.rewardUntil = 0;
+    void setPomodoro(pomodoro);
   }
 
   await updateLiveSummary();
@@ -292,14 +336,18 @@ export async function rehydrate(): Promise<void> {
 
 export async function updateLiveSummary(): Promise<void> {
   try {
-    const [session, llmStatus, slices, searches] = await Promise.all([
+    const [session, llmStatus, slices, searches, pom] = await Promise.all([
       getSession(),
       getLlmStatus(),
       db.slices.where('timestamp').aboveOrEqual(startOfDay()).toArray(),
       db.searches.where('timestamp').aboveOrEqual(startOfDay()).count(),
+      getPomodoro(),
     ]);
+    pomodoro = pom;
+    pomodoroLoaded = true;
     const summary: LiveSummary = {
       session,
+      pomodoro: pom,
       elapsedSeconds: session ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000)) : 0,
       todayStats: {
         searches,

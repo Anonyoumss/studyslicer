@@ -1,21 +1,34 @@
-import type { FocusSession, LiveSummary, LlmStatus, Settings } from './types';
+import type {
+  FocusSession,
+  LiveSummary,
+  LlmStatus,
+  PomodoroState,
+  Settings,
+} from './types';
+import { POMODORO_REWARD_MS, POMODORO_WORK_MS } from './types';
 
 export const DEFAULT_SETTINGS: Settings = {
-  provider: 'auto',
+  provider: 'gemini',
   geminiApiKey: '',
-  geminiModel: 'gemini-3.8-flash',
+  geminiApiKeys: [],
+  geminiModel: 'gemini-3.1-flash',
   openaiApiKey: '',
   openaiModel: 'gpt-5.4-mini',
   anthropicApiKey: '',
   anthropicModel: 'claude-sonnet-5-5',
   ollamaBaseUrl: 'http://localhost:11434',
   ollamaModel: 'llama3.2',
-  seedColor: '#6750A4',
   strictness: 'balanced',
   customTopics: [],
   allowedDomains: [],
   presetAllowlist: ['pomodoro', 'calc', 'dict', 'exam'],
   darkMode: 'system',
+  accent: 'navy',
+  language: 'en',
+  quietHours: { enabled: false, start: '23:30', end: '05:00' },
+  companionEnabled: true,
+  companionMotto: 'Keep walking — your dream university is waiting.',
+  companionDreamImages: [],
 };
 
 const SETTINGS_KEY = 'settings';
@@ -23,10 +36,18 @@ const SESSION_KEY = 'focusSession';
 const LLM_STATUS_KEY = 'llmStatus';
 const TEMP_PASSES_KEY = 'tempPasses';
 const LIVE_SUMMARY_KEY = 'liveSummary';
+const POMODORO_KEY = 'pomodoro';
+const LAST_END_KEY = 'lastSessionEnd';
 
 export async function getSettings(): Promise<Settings> {
   const res = await chrome.storage.local.get(SETTINGS_KEY);
-  return { ...DEFAULT_SETTINGS, ...(res[SETTINGS_KEY] as Partial<Settings> | undefined) };
+  const s = { ...DEFAULT_SETTINGS, ...(res[SETTINGS_KEY] as Partial<Settings> | undefined) };
+  // Migrate legacy single key into the rotation pool.
+  if (s.geminiApiKey && !s.geminiApiKeys.includes(s.geminiApiKey)) {
+    s.geminiApiKeys = [s.geminiApiKey, ...s.geminiApiKeys];
+  }
+  if (!s.geminiApiKeys.length && s.geminiApiKey) s.geminiApiKeys = [s.geminiApiKey];
+  return s;
 }
 
 export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -44,6 +65,36 @@ export async function getSession(): Promise<FocusSession | null> {
 export async function setSession(session: FocusSession | null): Promise<void> {
   if (session) await chrome.storage.local.set({ [SESSION_KEY]: session });
   else await chrome.storage.local.remove(SESSION_KEY);
+}
+
+// ── Pomodoro (silent 25/5) ─────────────────────────────────────────────────
+
+export async function getPomodoro(): Promise<PomodoroState> {
+  const res = await chrome.storage.local.get(POMODORO_KEY);
+  return (
+    (res[POMODORO_KEY] as PomodoroState | undefined) ?? {
+      cycleActiveMs: 0,
+      rewardUntil: 0,
+    }
+  );
+}
+
+export async function setPomodoro(p: PomodoroState): Promise<void> {
+  await chrome.storage.local.set({ [POMODORO_KEY]: p });
+}
+
+export function isRewardActive(p: PomodoroState, now = Date.now()): boolean {
+  return p.rewardUntil > now;
+}
+
+export { POMODORO_WORK_MS, POMODORO_REWARD_MS };
+
+// ── Session end audit ───────────────────────────────────────────────────────
+
+export async function recordSessionEnd(reason: string): Promise<void> {
+  await chrome.storage.local.set({
+    [LAST_END_KEY]: { reason, at: Date.now() },
+  });
 }
 
 // ── Live summary (instant popup paint) ─────────────────────────────────────
@@ -83,7 +134,6 @@ export async function grantTempPass(url: string, minutes = 5): Promise<number> {
   const passes = await getTempPasses();
   const until = Date.now() + minutes * 60 * 1000;
   passes[url] = until;
-  // prune expired
   for (const k of Object.keys(passes)) {
     if (passes[k] < Date.now()) delete passes[k];
   }

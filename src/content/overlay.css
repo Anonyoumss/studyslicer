@@ -1,4 +1,4 @@
-/* StudySlicer Focus Shield — M3 Expressive overlay (Shadow DOM scoped) */
+/* StudySlicer Focus Shield — Tactile Academic & Editorial (Shadow DOM scoped) */
 
 .ss-overlay-root {
   position: fixed;
@@ -7,60 +7,61 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--md-scrim, #000) 78%, transparent);
-  backdrop-filter: blur(14px) saturate(1.2);
-  font-family: 'Plus Jakarta Sans', 'Roboto Flex', system-ui, sans-serif;
-  color: var(--md-on-surface, #1d1b20);
+  background: rgba(13, 14, 18, 0.72);
+  backdrop-filter: blur(10px);
+  font-family: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  color: var(--text);
 }
 
 .ss-card {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px);
   overflow-y: auto;
-  background: var(--md-surface-container-high, #ece6f0);
-  border-radius: 28px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
   padding: 40px 36px 32px;
   text-align: center;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 16px 48px rgba(13, 14, 18, 0.4);
 }
 
 .ss-icon-wrap {
-  width: 76px;
-  height: 76px;
+  width: 72px;
+  height: 72px;
   margin: 0 auto 20px;
-  border-radius: 9999px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--md-error-container, #f9dedc);
-  color: var(--md-on-error-container, #410e0b);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
 .ss-title {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+  font-family: 'Fraunces', 'IBM Plex Sans', serif;
+  font-size: 32px;
+  font-weight: 700;
   margin: 0 0 8px;
-  color: var(--md-on-surface, #1d1b20);
+  color: var(--heading);
 }
 
 .ss-sub {
   font-size: 15px;
-  line-height: 1.5;
-  color: var(--md-on-surface-variant, #49454f);
+  line-height: 1.55;
+  color: var(--text-muted);
   margin: 0 0 10px;
 }
 
-.ss-sub strong {
-  color: var(--md-error, #ba1a1a);
-}
+.ss-sub strong { color: var(--danger); }
 
 .ss-reason {
   font-size: 13px;
-  line-height: 1.5;
-  color: var(--md-on-surface-variant, #49454f);
-  background: var(--md-surface-container-highest, #e6e0e9);
-  border-radius: 16px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   padding: 10px 16px;
   margin: 0 0 16px;
 }
@@ -71,63 +72,49 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--md-tertiary, #7d5260);
-  background: var(--md-tertiary-container, #ffd9e2);
-  border-radius: 9999px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  border-radius: 999px;
   padding: 6px 14px;
   margin-bottom: 20px;
 }
 
-.ss-actions {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 24px;
-}
+.ss-actions { display: flex; justify-content: center; margin-bottom: 24px; }
 
 .ss-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: none;
+  border: 1px solid transparent;
   cursor: pointer;
   font-family: inherit;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 14px;
-  border-radius: 9999px;
-  padding: 12px 26px;
-  transition: filter 0.15s ease;
+  border-radius: 6px;
+  padding: 11px 24px;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.ss-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+.ss-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .ss-btn-primary {
-  background: var(--md-primary, #6750a4);
-  color: var(--md-on-primary, #fff);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  background: var(--accent);
+  color: var(--on-accent);
 }
-
-.ss-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
+.ss-btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 
 .ss-btn-tonal {
-  background: var(--md-secondary-container, #e8def8);
-  color: var(--md-on-secondary-container, #4a4458);
+  background: var(--surface-2);
+  color: var(--accent);
+  border-color: var(--border-strong);
 }
-
-.ss-btn-tonal:hover:not(:disabled) {
-  filter: brightness(0.96);
-}
+.ss-btn-tonal:hover:not(:disabled) { background: var(--bg-deep); }
 
 .ss-override {
-  border-top: 1px solid var(--md-outline-variant, #cac4d0);
+  border-top: 1px solid var(--border);
   padding-top: 20px;
-  text-align: left;
+  text-align: start;
 }
 
 .ss-override-head {
@@ -136,8 +123,7 @@
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.3px;
-  color: var(--md-on-surface-variant, #49454f);
+  color: var(--text-muted);
   margin-bottom: 10px;
 }
 
@@ -146,21 +132,18 @@
   box-sizing: border-box;
   resize: vertical;
   min-height: 84px;
-  border: 1.5px solid var(--md-outline, #79747e);
-  border-radius: 16px;
-  background: var(--md-surface-container-lowest, #ffffff);
-  color: var(--md-on-surface, #1d1b20);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-size: 13px;
   line-height: 1.5;
   padding: 12px 14px;
   outline: none;
 }
 
-.ss-textarea:focus {
-  border-color: var(--md-primary, #6750a4);
-  border-width: 2px;
-}
+.ss-textarea:focus { border-color: var(--accent); }
 
 .ss-override-foot {
   display: flex;
@@ -171,18 +154,14 @@
 }
 
 .ss-count {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-size: 11px;
-  color: var(--md-on-surface-variant, #49454f);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
 }
 
-.ss-count-ok {
-  color: var(--md-primary, #6750a4);
-  font-weight: 700;
-}
+.ss-count-ok { color: var(--accent); font-weight: 600; }
 
-.ss-error {
-  color: var(--md-error, #ba1a1a);
-  font-size: 12px;
-  margin: 8px 0 0;
-}
+.ss-error { color: var(--danger); font-size: 12px; margin: 8px 0 0; }
+
+.ds-ltr { unicode-bidi: isolate; direction: ltr; }

@@ -1,100 +1,120 @@
-<p align="center">
-  <img src="public/logo.svg" width="96" alt="StudySlicer logo" />
-</p>
+<div align="center">
 
-<h1 align="center">StudySlicer</h1>
+<img src="public/logo.svg" alt="StudySlicer" width="96" />
 
-<p align="center">
-  <b>AI focus sessions for SAT &amp; GAT prep</b> — context-aware distraction
-  blocking, honest engagement timing, and a total study audit trail.
-</p>
+# StudySlicer
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
-  <a href="https://github.com/Anonyoumss/studyslicer/releases"><img src="https://img.shields.io/github/v/release/Anonyoumss/studyslicer" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/manifest-V3-6750A4" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/platform-Linux%20Chrome%20%2F%20Brave-4285F4" alt="Linux Chrome / Brave" />
-</p>
+**Boost your focus. Slice the distractions.**
 
-<p align="center">
-  <a href="https://anonyoumss.github.io/studyslicer/">🌐 Landing page</a> ·
-  <a href="https://github.com/Anonyoumss/studyslicer/discussions">💬 Discussions</a> ·
-  <a href="CONTRIBUTING.md">🤝 Contributing</a>
-</p>
+A context-aware Chrome extension that judges every page, search, video and AI chat
+against your active study topics — then logs the honest time you actually spend studying.
+Built for students preparing for standardized tests: **SAT, SAAT (التحصيلي), GAT (القدرات/Qiyas),
+KFUPM Early Admission, STEP, IELTS, TOEFL** — in English and Arabic.
+
+[![Version](https://img.shields.io/badge/version-0.0.3--alpha-blue)](https://github.com/Anonyoumss/studyslicer/releases)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Manifest](https://img.shields.io/badge/manifest-V3-orange)](manifest.json)
+[![Chrome](https://img.shields.io/badge/platform-Chrome%20%2F%20Brave%20(Linux)-yellow)](https://github.com/Anonyoumss/studyslicer)
+
+[Website](https://anonyoumss.github.io/studyslicer/) · [Releases](https://github.com/Anonyoumss/studyslicer/releases) · [Discussions](https://github.com/Anonyoumss/studyslicer/discussions) · [Issues](https://github.com/Anonyoumss/studyslicer/issues)
+
+</div>
 
 ---
 
-## ✨ Features
+## Why StudySlicer
 
-| | |
-|---|---|
-| 🎯 **Topic-driven blocking** | Every page, search, video and AI-chat prompt is judged against your *active session topics* — SAT, GAT (Qudrat), or any custom list. Not a dumb blocklist. |
-| 🧠 **Multi-provider AI** | Google Gemini, OpenAI, Anthropic Claude, or local Ollama — with latest-model dropdowns and custom model IDs. Auto mode falls through providers in order. |
-| 🛡️ **Focus Shield** | Full-screen Material 3 overlay on blocked pages: AI reason, study streak, "Back to Study", and a 120-char typed accountability unlock for a 5-minute pass. |
-| ⏱️ **Honest timer** | Seconds only count when the window is focused, the tab verdict is ALLOWED, and you had real input/scroll/playback within the last 45 s. |
-| 📊 **Total audit** | Chronological log of every search & slice, per-category analytics, block rates, streaks — all in IndexedDB via Dexie. |
-| 🌙 **Offline resilient** | LLM verdicts teach a local keyword cache; custom topics auto-expand into study phrases while online so blocking survives rate limits and dead zones. |
-| 🎨 **M3 Expressive** | Dynamic HCT tonal palettes from any accent color, dark/light themes, spring-physics motion, bundled variable fonts — zero CDN, zero trackers. |
+Domain blocklists are dumb. StudySlicer evaluates **content against your session topics**:
 
-## 🚀 Quick start
+- A YouTube video titled *"Qudrat Quantitative shortcuts"* passes; *"late night vlog"* gets the Focus Shield.
+- An Arabic lecture on **النحو** counts as study while a **GAT verbal** session is active.
+- An off-topic prompt sent to Gemini/ChatGPT/Claude is intercepted **on submit** and blocked.
+- Time only accrues while the window is focused **and** you actually interacted within 45 s — or a study video is playing. No open-tab inflation.
 
-```bash
-git clone https://github.com/Anonyoumss/studyslicer.git
-cd studyslicer
-npm install
-npm run build      # → dist/
-```
+Every 25 minutes of verified study opens a **silent 5-minute reward window** — no popups, no sounds.
 
-Then `chrome://extensions` (or `brave://extensions`) → **Developer mode** →
-**Load unpacked** → select `dist/`.
+## Features
 
-Click the toolbar icon → pick **SAT**, **GAT**, **SAT + GAT**, or **Custom**.
-Sessions lock on — ending one requires a hold-to-confirm in the dashboard.
+| Feature | Detail |
+| --- | --- |
+| Test presets | SAT · SAAT · GAT · KFUPM Early · STEP · IELTS · TOEFL · Custom topics |
+| Bilingual | Arabic & English keyword rules, RTL UI option, Arabic-safe typography |
+| AI judge | Gemini (multi-key rotation) · Ollama/Llama (local, private) · OpenAI · Anthropic |
+| Offline fallback | LLM-expanded keyword cache in IndexedDB keeps verdicts working offline |
+| Focus Shield | Shadow-DOM overlay, 120-char typed-sentence override → 5-min pass |
+| Engagement timer | Focus + activity gated; honest seconds only |
+| 25/5 Pomodoro | Silent reward windows, badge-only visibility |
+| Study companion | Optional corner mascot: streak, progress, dream-goal board, AI hints |
+| Reasoned session end | Sessions lock; ending requires a reason + optional quiet hours |
+| Audit log | Every search, prompt and slice with verdict, reason, duration |
+| Design | Tactile Academic & Editorial design system, IBM Plex / Fraunces / Amiri / Plex Mono |
 
-### AI setup (optional — heuristics work with zero config)
+## Install (Linux — Chrome / Brave)
 
-- **Gemini:** Dashboard → Settings → paste an API key from
-  [aistudio.google.com](https://aistudio.google.com/apikey).
-- **OpenAI / Claude:** same panel, respective keys.
-- **Ollama (local):**
-  ```bash
-  OLLAMA_ORIGINS="chrome-extension://*" ollama serve
-  ```
+1. Download `studyslicer-vX.Y.Z.zip` from [Releases](https://github.com/Anonyoumss/studyslicer/releases) and unzip.
+2. Open `chrome://extensions` (or `brave://extensions`), enable **Developer mode**, click **Load unpacked**, select the unzipped `dist/` folder.
+3. Open the dashboard from the popup → **Settings** → pick an AI provider.
+4. Start a session from the popup.
 
-## 🏗️ Architecture
+### AI provider setup
+
+| Provider | What you need |
+| --- | --- |
+| **Ollama (recommended for privacy)** | `OLLAMA_ORIGINS="chrome-extension://*" ollama serve`, then pull a model (`ollama pull llama3.2`) |
+| **Google Gemini** | Free key at [Google AI Studio](https://aistudio.google.com/apikey). Add multiple keys for automatic rotation on rate limits. Default model `gemini-3.1-flash`. |
+| **OpenAI / Anthropic** | Your API key + model choice. |
+
+No provider configured? Tier-1 heuristics + the learned keyword cache still work.
+
+## Architecture
 
 ```
 src/
-├── background/    MV3 service worker — navigation hooks, engagement-gated
-│                  slicer, message router, liveSummary for instant popups
-├── content/       Content script — page/chat context, YouTube metadata
-│                  waiter, AI-chatbot prompt interception, Shadow-DOM Focus Shield
-├── popup/         380×580 popup — session presets, live timer ring, AI status
-├── dashboard/     Activity log, analytics, settings (providers, topics,
-│                  always-allowed presets, theme & accent)
-├── shared/        Types, Dexie schema, heuristics, 4-provider LLM clients,
-│                  classifier pipeline, M3 theme engine
-└── docs/          Landing page (GitHub Pages)
+├── background/      service worker: navigation tracking, 30s time slices,
+│                    idle/focus gating, 25/5 pomodoro, quiet hours, messages
+├── content/         content script: page-context gathering, YouTube metadata
+│                    waiter, AI-chat prompt interception, scan badge,
+│                    Focus Shield overlay, study companion (Shadow DOM)
+├── popup/           380×580 popup: test presets, timer ring, AI pill, stats
+├── dashboard/       full-page audit log, analytics, settings
+├── shared/
+│   ├── classifier.ts   verdict pipeline: reward → temp-pass → cache →
+│   │                   heuristics → zero-grace social → LLM → fallback
+│   ├── llm.ts          multi-provider clients + model catalogues + key rotation
+│   ├── knowledge.ts    bilingual keyword rules, presets, judge prompt
+│   ├── heuristics.ts   Tier-1 instant classifier
+│   ├── db.ts           Dexie/IndexedDB schema
+│   └── theme.ts        Tactile Academic & Editorial CSS tokens
+└── styles/          shared design-system CSS
 ```
 
-**Blocking pipeline:** temp-pass → 24 h verdict cache → preset/user allowlist →
-Tier-1 heuristics → zero-grace social rule → LLM judge (session topics) →
-offline fallback. Every stage is cached and every verdict is logged.
+Classification pipeline: `temp-pass → 24h verdict cache → Tier-1 heuristics →
+session-aware zero-grace rules → LLM judge → offline keyword fallback`.
 
-## 🗺️ Roadmap
+## Development
 
-- [ ] Transcript-level YouTube analysis
-- [ ] Pomodoro presets inside sessions
-- [x] Multi-provider AI (Gemini / OpenAI / Claude / Ollama)
-- [x] Custom study sessions with topic chips
-- [x] Chrome Web Store publishing (optional CI job included)
+```bash
+npm install
+npm run dev      # CRXJS dev server with HMR
+npm run build    # tsc + vite → dist/
+npm run zip      # studyslicer.zip from dist/
+```
 
-## 🤝 Community
+Load `dist/` via **Load unpacked** while developing.
 
-- 💬 **Questions & ideas** → [Discussions](https://github.com/Anonyoumss/studyslicer/discussions)
-- 🐛 **Bugs** → [Issues](https://github.com/Anonyoumss/studyslicer/issues)
-- 🛠️ **Contributing** → see [CONTRIBUTING.md](CONTRIBUTING.md)
+## Releasing
 
-## 📄 License
+Push a tag — GitHub Actions builds `dist/`, zips it, and publishes a GitHub Release:
 
-[MIT](LICENSE) © 2026 StudySlicer contributors.
+```bash
+git tag v0.0.3-alpha && git push origin v0.0.3-alpha
+```
+
+## Contributing
+
+Issues, feature requests and PRs are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Good first areas: more test presets, additional AI-chat hosts, companion animations.
+
+## License
+
+[MIT](LICENSE) © Anonyoumss

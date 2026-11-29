@@ -1,15 +1,21 @@
 // ── StudySlicer shared types ────────────────────────────────────────────────
 
-export type SessionMode = 'sat' | 'gat' | 'both' | 'custom';
+export type SessionMode =
+  | 'sat' | 'saat' | 'gat' | 'kfupm' | 'step' | 'ielts' | 'toefl' | 'custom';
 
-/** @deprecated kept for backwards compatibility with v1 stored sessions */
+/** @deprecated kept for backwards compatibility with v1/v2 stored sessions */
 export type FocusMode = 'gat' | 'sat' | 'both';
 
 export type Category =
   | 'SAT Math'
   | 'SAT Reading/Writing'
+  | 'SAAT'
   | 'GAT Quantitative'
   | 'GAT Verbal'
+  | 'KFUPM'
+  | 'STEP'
+  | 'IELTS'
+  | 'TOEFL'
   | 'Custom Topic'
   | 'Distraction'
   | 'Uncategorized';
@@ -20,10 +26,18 @@ export type LlmProvider = 'auto' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
 export type ConcreteProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
 export type Strictness = 'lenient' | 'balanced' | 'strict';
+export type BrandAccent = 'navy' | 'ochre';
+
+export interface QuietHours {
+  enabled: boolean;
+  start: string; // "HH:MM" 24h
+  end: string;   // "HH:MM" 24h
+}
 
 export interface Settings {
   provider: LlmProvider;
-  geminiApiKey: string;
+  geminiApiKey: string;          // primary key (legacy single-key field)
+  geminiApiKeys: string[];       // multi-key rotation pool
   geminiModel: string;
   openaiApiKey: string;
   openaiModel: string;
@@ -31,19 +45,33 @@ export interface Settings {
   anthropicModel: string;
   ollamaBaseUrl: string;
   ollamaModel: string;
-  seedColor: string;
   strictness: Strictness;
-  customTopics: string[]; // user-defined study topics (also feed Custom sessions)
+  customTopics: string[];
   allowedDomains: string[];
-  presetAllowlist: string[]; // ids of enabled ALWAYS_ALLOWED presets
+  presetAllowlist: string[];
   darkMode: 'system' | 'light' | 'dark';
+  accent: BrandAccent;
+  language: 'en' | 'ar';
+  quietHours: QuietHours;
+  companionEnabled: boolean;
+  companionMotto: string;
+  companionDreamImages: string[];
 }
 
 export interface FocusSession {
   mode: SessionMode;
-  startedAt: number; // epoch ms
-  topics?: string[]; // snapshot of topics for 'custom' mode
+  startedAt: number;
+  topics?: string[];
 }
+
+/** Silent 25/5 Pomodoro state. */
+export interface PomodoroState {
+  cycleActiveMs: number;  // verified-active ms accumulated in current 25-min cycle
+  rewardUntil: number;    // epoch ms; > now means a 5-min reward window is open
+}
+
+export const POMODORO_WORK_MS = 25 * 60 * 1000;
+export const POMODORO_REWARD_MS = 5 * 60 * 1000;
 
 /** Pre-computed summary stored in chrome.storage.local for instant popup paint. */
 export interface LiveSummary {
@@ -56,12 +84,13 @@ export interface LiveSummary {
     blockedSeconds: number;
   };
   llmStatus: LlmStatus;
+  pomodoro: PomodoroState;
   updatedAt: number;
 }
 
 export interface StudySlice {
   id?: number;
-  timestamp: number; // epoch ms when slice started/last updated
+  timestamp: number;
   durationSeconds: number;
   domain: string;
   url: string;
@@ -83,7 +112,7 @@ export interface SearchRecord {
 }
 
 export interface VerdictCacheEntry {
-  key: string; // hash(url + title)
+  key: string;
   url: string;
   verdict: VerdictValue;
   category: Category;
@@ -103,14 +132,15 @@ export type VerdictSource =
   | 'llm-anthropic'
   | 'llm-ollama'
   | 'fallback'
-  | 'temp-pass';
+  | 'temp-pass'
+  | 'reward';
 
 export interface VerdictResult {
   verdict: VerdictValue;
   category: Category;
   reason: string;
   source: VerdictSource;
-  keywords?: string[]; // study terms learned from this verdict
+  keywords?: string[];
 }
 
 export interface LearningEntry {
@@ -118,22 +148,22 @@ export interface LearningEntry {
   keyword: string;
   category: Category;
   source: 'llm' | 'user-topic' | 'user-manual';
-  weight: number; // hit count
+  weight: number;
   createdAt: number;
 }
 
 export interface PageContext {
   url: string;
   title: string;
-  query?: string; // search query OR submitted chat prompt
-  snippet: string; // top ~300 chars of visible text / video description
+  query?: string;
+  snippet: string;
   engine?: string;
-  kind?: 'page' | 'chat-prompt'; // 'chat-prompt' = intercepted AI-chatbot submission
+  kind?: 'page' | 'chat-prompt';
 }
 
 export interface LlmStatus {
   provider: LlmProvider;
-  reachable: boolean | null; // null = not yet probed
+  reachable: boolean | null;
   model?: string;
   lastChecked: number;
   lastError?: string;
@@ -152,6 +182,7 @@ export type Message =
   | { type: 'GET_POPUP_STATE' }
   | { type: 'GET_LIVE_SUMMARY' }
   | { type: 'SET_FOCUS_MODE'; mode: SessionMode | null; topics?: string[] }
+  | { type: 'END_SESSION'; reason: string }
   | { type: 'OPEN_DASHBOARD' }
   | { type: 'GET_LOG'; limit?: number; offset?: number }
   | { type: 'GET_ANALYTICS'; days?: number }
@@ -160,6 +191,8 @@ export type Message =
   | { type: 'GET_LLM_STATUS' }
   | { type: 'PROBE_LLM' }
   | { type: 'GET_STREAK' }
+  | { type: 'GET_COMPANION_STATE' }
+  | { type: 'COMPANION_HINT' }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 
@@ -173,7 +206,18 @@ export interface PopupState {
     blockedSeconds: number;
   };
   llmStatus: LlmStatus;
+  pomodoro: PomodoroState;
   currentTab?: { url: string; verdict: VerdictResult } | null;
+}
+
+export interface CompanionState {
+  session: FocusSession | null;
+  todayActiveSeconds: number;
+  streak: number;
+  pomodoro: PomodoroState;
+  motto: string;
+  dreamImages: string[];
+  topics: string[];
 }
 
 export interface LogEntry {
@@ -194,7 +238,7 @@ export interface Analytics {
   totalSeconds: number;
   allowedSeconds: number;
   blockedSeconds: number;
-  blockRate: number; // 0..1
+  blockRate: number;
   byCategory: { category: Category; seconds: number; count: number; share: number }[];
   byDay: { date: string; seconds: number; allowedSeconds: number; blockedSeconds: number }[];
   searchesToday: number;

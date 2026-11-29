@@ -23,6 +23,7 @@ interface RawJudge {
 // Latest model catalogues (Nov 2026) — surfaced as dropdowns in Settings.
 export const MODEL_CATALOG: Record<ConcreteProvider, { id: string; label: string }[]> = {
   gemini: [
+    { id: 'gemini-3.1-flash', label: 'gemini-3.1-flash — Lightweight default (cheap, fast)' },
     { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash — Recommended (fast & accurate)' },
     { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite — Ultra-fast / high volume' },
     { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen — Gemini 4 fast reasoning' },
@@ -66,16 +67,28 @@ function parseJudgeJson(text: string): LlmJudgeResult | null {
 
 // ── Raw text generation per provider ────────────────────────────────────────
 
-async function generateGemini(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
+/** All configured Gemini keys (primary + rotation pool, deduped). */
+export function geminiKeys(settings: Settings): string[] {
+  const pool = [settings.geminiApiKey, ...(settings.geminiApiKeys ?? [])]
+    .map((k) => k.trim())
+    .filter(Boolean);
+  return [...new Set(pool)];
+}
+
+/** True when the error is a rate-limit / quota failure worth rotating keys for. */
+function isQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /429|403|quota|rate.?limit|resource.?exhausted/i.test(msg);
+}
+
+async function generateGeminiWithKey(key: string, model: string, prompt: string, maxTokens: number): Promise<string> {
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      settings.geminiModel,
-    )}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': settings.geminiApiKey,
+        'x-goog-api-key': key,
       },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
@@ -92,6 +105,22 @@ async function generateGemini(settings: Settings, prompt: string, maxTokens = 40
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   };
   return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+}
+
+async function generateGemini(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
+  const keys = geminiKeys(settings);
+  if (!keys.length) throw new Error('Gemini: no API key configured');
+  let lastErr: unknown = null;
+  for (const key of keys) {
+    try {
+      return await generateGeminiWithKey(key, settings.geminiModel, prompt, maxTokens);
+    } catch (e) {
+      lastErr = e;
+      // Rotate to the next key only on quota/rate-limit errors.
+      if (!isQuotaError(e) || key === keys[keys.length - 1]) break;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini failed');
 }
 
 async function generateOpenAI(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
@@ -184,7 +213,7 @@ export async function generateText(
 
 function providerConfigured(p: ConcreteProvider, s: Settings): boolean {
   switch (p) {
-    case 'gemini': return !!s.geminiApiKey;
+    case 'gemini': return geminiKeys(s).length > 0;
     case 'openai': return !!s.openaiApiKey;
     case 'anthropic': return !!s.anthropicApiKey;
     case 'ollama': return true; // reachable or not is discovered by probing
@@ -219,7 +248,8 @@ export async function probeProvider(
   for (const p of order) {
     try {
       if (p === 'gemini') {
-        await generateGemini(settings, 'Reply with {"ok":true}', 20);
+        const key = geminiKeys(settings)[0];
+        await generateGeminiWithKey(key, settings.geminiModel, 'Reply with {"ok":true}', 20);
         return { ok: true, provider: 'gemini', model: settings.geminiModel };
       }
       if (p === 'openai') {

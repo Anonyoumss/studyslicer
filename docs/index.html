@@ -3,281 +3,422 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>StudySlicer — AI focus sessions for SAT & GAT</title>
-<meta name="description" content="Context-aware AI distraction blocking and study logging for SAT and GAT prep. Chrome MV3 extension." />
+<title>StudySlicer — Boost your focus. Slice the distractions.</title>
+<meta name="description" content="Context-aware AI study blocker and honest engagement timer for standardized tests — SAT, SAAT, GAT, KFUPM, STEP, IELTS — in English and Arabic." />
 <style>
   :root {
-    --primary: #6750A4;
-    --on-primary: #ffffff;
-    --primary-container: #EADDFF;
-    --on-primary-container: #21005D;
-    --secondary-container: #E8DEF8;
-    --on-secondary-container: #4A4458;
-    --surface: #FEF7FF;
-    --surface-low: #F7F2FA;
-    --surface-high: #ECE6F0;
-    --on-surface: #1D1B20;
-    --on-surface-variant: #49454F;
-    --outline-variant: #CAC4D0;
-    --error: #BA1A1A;
-    --tertiary-container: #FFD9E2;
-    --on-tertiary-container: #31111D;
-    --radius-lg: 28px;
-    --radius-md: 20px;
-    --radius-pill: 9999px;
+    --bg: #F6F5F1; --bg-deep: #EEEBE2; --bg-sunken: #E6E2D6;
+    --surface: #FFFFFF; --surface-2: #FBFAF6;
+    --text: #1B1B18; --text-muted: #6B6A62; --heading: #14171F;
+    --accent: #1C2B4A; --accent-hover: #283D68; --on-accent: #F6F5F1;
+    --highlight: #B8823F; --border: #DEDACD; --border-strong: #B9B3A2;
+    --success: #2E7D57; --warning: #B8823F; --danger: #B8433A;
+    --r-xs: 4px; --r-sm: 6px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+    --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+    --font-serif: 'Fraunces', Georgia, serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --primary: #CFBCFF;
-      --on-primary: #381E72;
-      --primary-container: #4F378B;
-      --on-primary-container: #EADDFF;
-      --secondary-container: #4A4458;
-      --on-secondary-container: #E8DEF8;
-      --surface: #141218;
-      --surface-low: #1D1B20;
-      --surface-high: #2B2930;
-      --on-surface: #E6E0E9;
-      --on-surface-variant: #CAC4D0;
-      --outline-variant: #49454F;
-      --tertiary-container: #633B48;
-      --on-tertiary-container: #FFD9E2;
+      --bg: #14151A; --bg-deep: #101116; --bg-sunken: #0D0E12;
+      --surface: #1D1F27; --surface-2: #262834;
+      --text: #ECEAE1; --text-muted: #9A988D; --heading: #F6F5F1;
+      --accent: #5F82C4; --accent-hover: #7B9BD6; --on-accent: #0E1220;
+      --highlight: #D6A268; --border: #353849; --border-strong: #4E536B;
+      --success: #4CAE7F; --warning: #D6A268; --danger: #E08277;
     }
   }
-  * { box-sizing: border-box; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
   body {
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background: var(--surface);
-    color: var(--on-surface);
-    line-height: 1.6;
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--text-muted); }
 
-  header {
-    display: flex; align-items: center; gap: 14px;
-    padding: 28px 0;
+  /* Nav */
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
   }
-  .logo {
-    width: 52px; height: 52px; border-radius: 16px;
-    box-shadow: 0 4px 16px rgba(103,80,164,.25);
+  nav .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--heading); font-weight: 700; }
+  .brand img { width: 30px; height: 30px; }
+  nav .spacer { flex: 1; }
+  .nav-links { display: flex; gap: 4px; }
+  .nav-links a {
+    color: var(--text-muted); text-decoration: none; font-size: 14px; font-weight: 500;
+    padding: 7px 13px; border-radius: var(--r-pill);
   }
-  .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
-  .brand small { display: block; font-size: 12px; font-weight: 600; color: var(--on-surface-variant); letter-spacing: .4px; }
+  .nav-links a:hover { color: var(--accent); background: var(--bg-sunken); }
+  @media (max-width: 720px) { .nav-links { display: none; } }
 
-  .hero { text-align: center; padding: 72px 0 56px; }
+  /* Hero */
+  .hero { padding: 88px 0 64px; text-align: center; }
+  .hero .emblem { width: 96px; height: 96px; margin: 0 auto 28px; }
   .hero h1 {
-    font-size: clamp(38px, 7vw, 64px);
-    font-weight: 800; letter-spacing: -1.5px; line-height: 1.05;
-    margin-bottom: 18px;
+    font-family: var(--font-serif);
+    font-size: clamp(2.4rem, 6vw, 3.8rem);
+    font-weight: 700; line-height: 1.12; color: var(--heading);
+    letter-spacing: -0.02em;
   }
-  .hero h1 em { font-style: normal; color: var(--primary); }
-  .hero p { font-size: 18px; color: var(--on-surface-variant); max-width: 620px; margin: 0 auto 32px; }
-
+  .hero h1 em { font-style: italic; color: var(--highlight); }
+  .hero p.sub {
+    max-width: 620px; margin: 20px auto 0;
+    font-size: 18px; color: var(--text-muted);
+  }
+  .hero .cta-row { display: flex; gap: 12px; justify-content: center; margin-top: 36px; flex-wrap: wrap; }
   .btn {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 14px 30px; border-radius: var(--radius-pill);
-    font-weight: 700; font-size: 15px; text-decoration: none;
-    border: none; cursor: pointer; transition: transform .15s ease, filter .15s ease;
+    font-family: var(--font-sans); font-weight: 600; font-size: 15px;
+    border-radius: var(--r-sm); padding: 13px 26px; text-decoration: none;
+    border: 1px solid transparent; cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
   }
-  .btn:hover { transform: translateY(-2px); filter: brightness(1.06); }
-  .btn-primary { background: var(--primary); color: var(--on-primary); }
-  .btn-tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
-  .btn-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-secondary { background: transparent; color: var(--accent); border-color: var(--border-strong); }
+  .btn-secondary:hover { border-color: var(--accent); }
 
-  section { padding: 48px 0; }
-  h2 { font-size: 30px; font-weight: 800; letter-spacing: -0.6px; margin-bottom: 8px; }
-  .sub { color: var(--on-surface-variant); margin-bottom: 32px; }
+  .hero .note { margin-top: 18px; font-size: 13px; color: var(--text-muted); }
 
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+  /* Sections */
+  section { padding: 64px 0; }
+  .section-label {
+    font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--highlight); margin-bottom: 10px;
+  }
+  h2 {
+    font-family: var(--font-serif); font-size: clamp(1.7rem, 3.5vw, 2.3rem);
+    font-weight: 700; color: var(--heading); line-height: 1.2; margin-bottom: 14px;
+  }
+  .section-sub { color: var(--text-muted); max-width: 640px; margin-bottom: 36px; }
+
+  /* Feature grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
   .card {
-    background: var(--surface-low);
-    border-radius: var(--radius-lg);
-    padding: 26px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-md); padding: 24px;
   }
-  .card h3 { font-size: 17px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
-  .card p { font-size: 14px; color: var(--on-surface-variant); }
-  .icon {
-    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: var(--primary-container); color: var(--on-primary-container);
-    font-size: 18px;
+  .card .icon {
+    width: 40px; height: 40px; border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--accent); display: flex; align-items: center; justify-content: center;
+    margin-bottom: 14px;
   }
+  .card h3 { font-family: var(--font-sans); font-size: 16px; font-weight: 700; color: var(--heading); margin-bottom: 6px; }
+  .card p { font-size: 14px; color: var(--text-muted); line-height: 1.55; }
 
-  .steps { counter-reset: step; display: flex; flex-direction: column; gap: 16px; }
+  /* Tests strip */
+  .tests { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .test-chip {
+    border: 1px solid var(--border); background: var(--surface);
+    border-radius: var(--r-pill); padding: 9px 18px; font-size: 14px; font-weight: 600;
+    color: var(--text);
+  }
+  .test-chip b { color: var(--accent); font-weight: 700; }
+
+  /* Install steps */
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; counter-reset: step; }
   .step {
-    display: flex; gap: 18px; align-items: flex-start;
-    background: var(--surface-low); border-radius: var(--radius-md); padding: 20px 22px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-md); padding: 22px; position: relative;
   }
   .step::before {
     counter-increment: step; content: counter(step);
-    width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
-    background: var(--primary); color: var(--on-primary);
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 15px;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent);
+    font-family: var(--font-mono); font-size: 13px; font-weight: 600;
+    margin-bottom: 12px;
   }
-  .step h3 { font-size: 15px; margin-bottom: 4px; }
-  .step p { font-size: 13.5px; color: var(--on-surface-variant); }
-  code {
-    background: var(--surface-high); border-radius: 6px; padding: 1px 7px;
-    font-size: 12.5px; font-family: ui-monospace, monospace;
+  .step h3 { font-family: var(--font-sans); font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .step p { font-size: 13.5px; color: var(--text-muted); }
+  .step a { color: var(--accent); font-weight: 600; }
+  .step a:hover { text-decoration: underline; }
+
+  /* Mock UI preview */
+  .preview {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center;
+  }
+  @media (max-width: 820px) { .preview { grid-template-columns: 1fr; } }
+  .mock {
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: var(--r-lg); padding: 18px;
+    box-shadow: 0 12px 40px rgba(20,21,26,0.10);
+  }
+  .mock .mock-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .mock .mock-title { font-family: var(--font-serif); font-weight: 700; font-size: 16px; color: var(--heading); }
+  .mock .ring { margin: 18px auto; width: 120px; height: 120px; position: relative; }
+  .mock .ring svg { transform: rotate(-90deg); }
+  .mock .ring .val {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-weight: 600; font-size: 22px; color: var(--heading);
+  }
+  .mock .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .mock .modes span {
+    border: 1px solid var(--border); border-radius: var(--r-sm); padding: 8px 0;
+    font-size: 10.5px; font-weight: 600; text-align: center; color: var(--text-muted);
+    background: var(--surface-2);
+  }
+  .mock .modes span.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .mock .pill {
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 12px;
+    font-size: 11px; font-weight: 600; border-radius: var(--r-pill);
+    padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+    color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent);
   }
 
-  .providers { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-  .provider {
-    background: var(--surface-low); border-radius: var(--radius-pill);
-    padding: 10px 20px; font-weight: 700; font-size: 13px;
-    display: inline-flex; align-items: center; gap: 8px;
+  /* Providers */
+  .providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .prov {
+    border: 1px solid var(--border); border-radius: var(--r-md);
+    background: var(--surface); padding: 20px;
   }
-  .provider .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--primary); }
+  .prov .rank {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    color: var(--highlight); letter-spacing: .08em; margin-bottom: 8px;
+  }
+  .prov h3 { font-family: var(--font-sans); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .prov p { font-size: 13px; color: var(--text-muted); }
+  .prov.local { border-color: color-mix(in srgb, var(--highlight) 45%, var(--border)); }
+  .prov.local .rank { color: var(--accent); }
 
+  /* Footer */
   footer {
-    border-top: 1px solid var(--outline-variant); margin-top: 40px;
-    padding: 32px 0 48px; text-align: center;
-    color: var(--on-surface-variant); font-size: 13.5px;
+    border-top: 1px solid var(--border); padding: 36px 0 48px;
+    color: var(--text-muted); font-size: 13px;
   }
-  footer a { color: var(--primary); text-decoration: none; font-weight: 600; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
-  .badges { display: flex; gap: 8px; justify-content: center; margin-bottom: 14px; flex-wrap: wrap; }
-  .badge {
-    font-size: 11.5px; font-weight: 700; letter-spacing: .4px;
-    padding: 5px 12px; border-radius: var(--radius-pill);
-    background: var(--secondary-container); color: var(--on-secondary-container);
-  }
 </style>
 </head>
 <body>
-<div class="wrap">
 
-  <header>
-    <svg class="logo" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-label="StudySlicer logo">
-      <defs>
-        <clipPath id="prism"><polygon points="64,26 100,47 100,81 64,102 28,81 28,47"/></clipPath>
-      </defs>
-      <rect x="8" y="8" width="112" height="112" rx="30" fill="#4A3B78"/>
-      <g clip-path="url(#prism)">
-        <rect x="28" y="26" width="24" height="80" fill="#EADDFF"/>
-        <rect x="52" y="26" width="24" height="80" fill="#D0BCFF"/>
-        <rect x="76" y="26" width="24" height="80" fill="#FFFFFF"/>
-      </g>
-      <polygon points="64,26 100,47 100,81 64,102 28,81 28,47" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="88" cy="38" r="7" fill="#FFB59E"/>
-    </svg>
-    <div class="brand">StudySlicer<small>AI FOCUS SESSIONS · SAT · GAT</small></div>
-  </header>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#">
+      <img src="https://raw.githubusercontent.com/Anonyoumss/studyslicer/master/public/logo.svg" alt="StudySlicer" />
+      StudySlicer
+    </a>
+    <div class="spacer"></div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#ai">AI providers</a>
+      <a href="https://github.com/Anonyoumss/studyslicer">GitHub</a>
+    </div>
+    <a class="btn btn-primary" style="padding:9px 18px;font-size:13px" href="https://github.com/Anonyoumss/studyslicer/releases">Download</a>
+  </div>
+</nav>
 
-  <div class="hero">
-    <h1>Slice your focus.<br/><em>Slice the distractions.</em></h1>
-    <p>
-      StudySlicer is a Chrome extension that watches every page, search and AI-chat
-      prompt against your active study topics — then shields you with a Material 3
-      Focus Shield when you drift. Every second of real engagement is logged.
+<header class="hero">
+  <div class="wrap">
+    <img class="emblem" src="https://raw.githubusercontent.com/Anonyoumss/studyslicer/master/public/logo.svg" alt="StudySlicer emblem" />
+    <h1>Boost your focus.<br /><em>Slice the distractions.</em></h1>
+    <p class="sub">
+      A context-aware Chrome extension that judges every page, search, video and AI chat
+      against your active study topics — then logs the honest time you actually spend studying.
+      Built for students preparing for standardized tests — SAT, SAAT (التحصيلي), GAT (القدرات),
+      STEP, IELTS, and bilingual study tracks.
     </p>
-    <div class="btn-row">
-      <a class="btn btn-primary" href="https://github.com/Anonyoumss/studyslicer">Get the source</a>
-      <a class="btn btn-tonal" href="https://github.com/Anonyoumss/studyslicer/releases">Download v2.0.0</a>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/Anonyoumss/studyslicer/releases">Download v0.0.3-alpha</a>
+      <a class="btn btn-secondary" href="https://github.com/Anonyoumss/studyslicer">View Source on GitHub</a>
+    </div>
+    <p class="note">Free · Open source (MIT) · Manifest V3 · English &amp; Arabic</p>
+  </div>
+</header>
+
+<section id="tests" style="padding-top:24px">
+  <div class="wrap" style="text-align:center">
+    <p class="section-label" style="margin-bottom:18px">Built for every exam on your list</p>
+    <div class="tests">
+      <span class="test-chip"><b>SAT</b></span>
+      <span class="test-chip"><b>SAAT</b> التحصيلي</span>
+      <span class="test-chip"><b>GAT</b> القدرات / Qiyas</span>
+      <span class="test-chip"><b>KFUPM</b> Early Admission</span>
+      <span class="test-chip"><b>STEP</b></span>
+      <span class="test-chip"><b>IELTS</b></span>
+      <span class="test-chip"><b>TOEFL</b></span>
+      <span class="test-chip"><b>EN / عربي</b> bilingual</span>
     </div>
   </div>
+</section>
 
-  <section>
-    <h2>How it works</h2>
-    <p class="sub">Topic-driven blocking — not a dumb blocklist.</p>
+<section id="features">
+  <div class="wrap">
+    <p class="section-label">Features</p>
+    <h2>Everything a focus tool should be — nothing it shouldn't</h2>
+    <p class="section-sub">No blocklists to maintain, no guilt trips, no noisy notifications.
+      StudySlicer evaluates content, not domains, and only counts time you're genuinely engaged.</p>
     <div class="grid">
       <div class="card">
-        <h3><span class="icon">🎯</span> Session topics</h3>
-        <p>Start an SAT, GAT (Qudrat), combined, or fully custom session. Every page, video, search and chatbot prompt is judged against <em>your</em> topics — not a generic list.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
+        </div>
+        <h3>Topic-driven blocking</h3>
+        <p>Every page, search, YouTube video and AI-chat prompt is judged against your session topics — SAT Math to Arabic Nahw. Social sites get zero grace; ambiguous pages get a fast scan badge while the AI decides.</p>
       </div>
       <div class="card">
-        <h3><span class="icon">🧠</span> AI gatekeeper</h3>
-        <p>Gemini, OpenAI, Claude or local Ollama classifies each page. Verdicts cache for 24 h; study keywords feed a local cache so blocking still works fully offline.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10M6 20V4M18 20v-6"/></svg>
+        </div>
+        <h3>Honest engagement timer</h3>
+        <p>Seconds only count while the window is focused, the tab is allowed, and you actually interacted within 45 seconds — or a study video is playing.</p>
       </div>
       <div class="card">
-        <h3><span class="icon">🛡️</span> Focus Shield</h3>
-        <p>Blocked pages get a full-screen Material 3 takeover with the AI's reason, your streak, and a 120-character typed unlock for a 5-minute pass.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+        </div>
+        <h3>Silent 25/5 rewards</h3>
+        <p>Every 25 minutes of verified study opens a 5-minute guilt-free break. No popups, no sounds — just a calm badge if you glance at the timer.</p>
       </div>
       <div class="card">
-        <h3><span class="icon">⏱️</span> Honest timer</h3>
-        <p>Study seconds only count when the window is focused, the tab is allowed, and you actually moved, typed, scrolled or watched a video in the last 45 s.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg>
+        </div>
+        <h3>AI chatbot guard</h3>
+        <p>Asks on Gemini, ChatGPT, Claude or Copilot are intercepted on submit and classified like any search — off-topic prompts trigger the Focus Shield instantly.</p>
       </div>
       <div class="card">
-        <h3><span class="icon">🔎</span> Total audit</h3>
-        <p>Every search query, page verdict and time slice lands in a chronological dashboard with per-category analytics and block rates.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12l2 2 4-4"/></svg>
+        </div>
+        <h3>Study companion</h3>
+        <p>An optional corner mascot tracks your streak, today's progress and reward windows — and cycles your dream-goal photos with a line that keeps you walking.</p>
       </div>
       <div class="card">
-        <h3><span class="icon">🎨</span> M3 Expressive</h3>
-        <p>Dynamic HCT tonal palettes from any accent color, dark/light themes, spring-physics motion and bundled variable fonts — no CDN, no trackers.</p>
+        <div class="icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+        </div>
+        <h3>Full audit log &amp; analytics</h3>
+        <p>Every search, prompt and study slice is logged with verdicts and reasons — filterable, exportable, and broken down by test category and day.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section>
-    <h2>Install in 60 seconds</h2>
-    <p class="sub">Linux · Chrome · Brave · Manifest V3</p>
+<section id="preview" style="background:var(--bg-deep);border-block:1px solid var(--border)">
+  <div class="wrap preview">
+    <div>
+      <p class="section-label">Preview</p>
+      <h2>The popup, the dashboard, the shield</h2>
+      <p class="section-sub">Pick a test — SAT, SAAT, GAT, KFUPM, STEP, IELTS, TOEFL or your own topics — and every tab is judged against it. The timer only moves when you're actually studying.</p>
+      <p class="muted" style="font-size:14px">Sessions lock on purpose: ending one requires a reason in Settings, with optional quiet hours for late nights.</p>
+    </div>
+    <div class="mock">
+      <div class="mock-head">
+        <img src="https://raw.githubusercontent.com/Anonyoumss/studyslicer/master/public/logo.svg" alt="" style="width:26px;height:26px" />
+        <span class="mock-title">StudySlicer</span>
+      </div>
+      <div class="ring">
+        <svg width="120" height="120" viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--bg-sunken)" stroke-width="8"/>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="327" stroke-dashoffset="80"/>
+        </svg>
+        <span class="val mono">24:36</span>
+      </div>
+      <div class="modes">
+        <span>SAT</span><span class="on">GAT</span><span>Custom</span><span>IELTS</span>
+      </div>
+      <span class="pill">AI live · gemini-3.1-flash</span>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <p class="section-label">Install</p>
+    <h2>Up and running in 60 seconds</h2>
+    <p class="section-sub">No store listing needed — load the release ZIP straight into Chrome or Brave on Linux.</p>
     <div class="steps">
       <div class="step">
-        <div>
-          <h3>Grab the build</h3>
-          <p>Download <code>studyslicer-v2.0.0.zip</code> from
-          <a href="https://github.com/Anonyoumss/studyslicer/releases">Releases</a>,
-          unzip it, or build from source: <code>npm install && npm run build</code>.</p>
-        </div>
+        <h3>Download the release</h3>
+        <p>Grab <span class="mono">studyslicer-v0.0.3-alpha.zip</span> from
+          <a href="https://github.com/Anonyoumss/studyslicer/releases">GitHub Releases</a> and unzip it.</p>
       </div>
       <div class="step">
-        <div>
-          <h3>Load unpacked</h3>
-          <p>Open <code>chrome://extensions</code> (or <code>brave://extensions</code>),
-          enable Developer mode, click <strong>Load unpacked</strong> and pick the
-          <code>dist/</code> folder.</p>
-        </div>
+        <h3>Load unpacked</h3>
+        <p>Open <span class="mono">chrome://extensions</span> (or <span class="mono">brave://extensions</span>),
+          enable <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and pick the unzipped <span class="mono">dist/</span> folder.</p>
       </div>
       <div class="step">
-        <div>
-          <h3>Connect an AI (optional)</h3>
-          <p>Dashboard → Settings → paste a Gemini / OpenAI / Claude key, or run
-          <code>OLLAMA_ORIGINS="chrome-extension://*" ollama serve</code> for fully local AI.
-          Heuristics work with zero configuration.</p>
-        </div>
+        <h3>Pick your AI</h3>
+        <p>Dashboard → Settings → AI provider. Use local
+          <a href="https://ollama.com">Ollama</a> for full privacy, or grab a free key at
+          <a href="https://aistudio.google.com/apikey">Google AI Studio</a> for Gemini.</p>
       </div>
       <div class="step">
-        <div>
-          <h3>Start a session</h3>
-          <p>Click the toolbar icon, pick <strong>SAT</strong>, <strong>GAT</strong>,
-          <strong>SAT + GAT</strong> or <strong>Custom</strong>. The session locks —
-          ending it requires a hold-to-confirm in the dashboard.</p>
-        </div>
+        <h3>Start a session</h3>
+        <p>Click the toolbar icon, pick your test, and study. Blocked pages show the Focus Shield;
+          your progress lands in the dashboard automatically.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section>
-    <h2>AI providers</h2>
-    <p class="sub">Bring your own key — or none at all.</p>
+<section id="ai" style="background:var(--bg-deep);border-block:1px solid var(--border)">
+  <div class="wrap">
+    <p class="section-label">AI providers</p>
+    <h2>Your keys, your choice — local first</h2>
+    <p class="section-sub">Every provider is optional. A built-in keyword cache learned from the AI keeps
+      blocking decisions working offline and through rate limits.</p>
     <div class="providers">
-      <span class="provider"><span class="dot"></span>Google Gemini</span>
-      <span class="provider"><span class="dot"></span>OpenAI GPT</span>
-      <span class="provider"><span class="dot"></span>Anthropic Claude</span>
-      <span class="provider"><span class="dot"></span>Ollama (local)</span>
-      <span class="provider"><span class="dot" style="background:var(--tertiary-container)"></span>Offline heuristics</span>
+      <div class="prov local">
+        <div class="rank">RECOMMENDED · PRIVATE</div>
+        <h3>Ollama / Llama — Local</h3>
+        <p>Runs entirely on your machine. No keys, no quota, no data leaving your PC. Set <span class="mono">OLLAMA_ORIGINS="chrome-extension://*"</span> once and pick any Llama model.</p>
+      </div>
+      <div class="prov">
+        <div class="rank">MULTI-KEY</div>
+        <h3>Google Gemini</h3>
+        <p>Default provider. Add several API keys and StudySlicer rotates automatically when one hits a rate limit. Default model: <span class="mono">gemini-3.1-flash</span>.</p>
+      </div>
+      <div class="prov">
+        <div class="rank">OPTIONAL</div>
+        <h3>OpenAI</h3>
+        <p>GPT models with JSON-mode judging. Your key stays in <span class="mono">chrome.storage.local</span> — never synced, never sent anywhere but the provider.</p>
+      </div>
+      <div class="prov">
+        <div class="rank">OPTIONAL</div>
+        <h3>Anthropic Claude</h3>
+        <p>Claude Haiku/Sonnet/Opus for high-quality verdicts when you want the strongest judge.</p>
+      </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <footer>
-    <div class="badges">
-      <span class="badge">MIT License</span>
-      <span class="badge">Manifest V3</span>
-      <span class="badge">React 19 · TypeScript</span>
-      <span class="badge">Material 3 Expressive</span>
+<section>
+  <div class="wrap" style="text-align:center">
+    <h2>Free, open source, yours to hack on</h2>
+    <p class="section-sub" style="margin-inline:auto">Report issues, request features, or send a PR — the repo is public and MIT licensed.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/Anonyoumss/studyslicer">Star on GitHub</a>
+      <a class="btn btn-secondary" href="https://github.com/Anonyoumss/studyslicer/discussions">Join the discussion</a>
     </div>
-    <p>
-      Built for students prepping for the <strong>SAT</strong> &amp; <strong>GAT</strong>.
-      Star the repo, open an issue, or join the
-      <a href="https://github.com/Anonyoumss/studyslicer/discussions">Discussions</a> —
-      feature requests welcome.
-    </p>
-    <p style="margin-top:10px">
-      <a href="https://github.com/Anonyoumss/studyslicer">github.com/Anonyoumss/studyslicer</a>
-    </p>
-  </footer>
+  </div>
+</section>
 
-</div>
+<footer>
+  <div class="wrap">
+    <span>StudySlicer · MIT License · Built with the Tactile Academic Design System</span>
+    <span>
+      <a href="https://github.com/Anonyoumss/studyslicer">GitHub</a> ·
+      <a href="https://github.com/Anonyoumss/studyslicer/issues">Issues</a> ·
+      <a href="https://github.com/Anonyoumss/studyslicer/discussions">Discussions</a>
+    </span>
+  </div>
+</footer>
+
 </body>
 </html>

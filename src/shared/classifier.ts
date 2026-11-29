@@ -15,12 +15,15 @@ import { classifyHeuristic } from './heuristics';
 import { generateText, judgeWithLlm, probeProvider, statusFromProbe } from './llm';
 import {
   getLlmStatus,
+  getPomodoro,
   getSession,
   getSettings,
   getTempPasses,
   hasTempPass,
+  isRewardActive,
   setLlmStatus,
 } from './settings';
+import { geminiKeys } from './llm';
 import type {
   Category,
   ConcreteProvider,
@@ -77,7 +80,18 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
     settings.allowedDomains,
   );
 
-  // 0. Temporary pass from typed-sentence override.
+  // 0a. Silent 25/5 reward window — guilt-free break: nothing is blocked.
+  const pomodoro = await getPomodoro();
+  if (isRewardActive(pomodoro)) {
+    return {
+      verdict: 'ALLOWED',
+      category: 'Uncategorized',
+      reason: 'Reward break window — pages are not blocked right now.',
+      source: 'reward',
+    };
+  }
+
+  // 0b. Temporary pass from typed-sentence override.
   if (await hasTempPass(ctx.url)) {
     return {
       verdict: 'ALLOWED',
@@ -280,7 +294,7 @@ export async function expandCustomTopics(topics?: string[]): Promise<number> {
       : [settings.provider as ConcreteProvider];
 
   const hasKey: Record<ConcreteProvider, boolean> = {
-    gemini: !!settings.geminiApiKey,
+    gemini: geminiKeys(settings).length > 0,
     openai: !!settings.openaiApiKey,
     anthropic: !!settings.anthropicApiKey,
     ollama: true,

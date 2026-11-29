@@ -1,8 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/plus-jakarta-sans';
-import '@fontsource-variable/roboto-flex';
-import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/ibm-plex-sans';
+import '@fontsource/ibm-plex-sans-arabic';
+import '@fontsource/fraunces';
+import '@fontsource/amiri';
+import '@fontsource/ibm-plex-mono';
 import '../styles/app.css';
 import './dashboard.css';
 import App from './App';
@@ -11,7 +13,9 @@ import { getSettings } from '../shared/settings';
 
 async function boot() {
   const settings = await getSettings();
-  applyTheme(document.documentElement, settings.seedColor, resolveMode(settings.darkMode));
+  applyTheme(document.documentElement, settings.accent ?? 'navy', resolveMode(settings.darkMode));
+  document.documentElement.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.lang = settings.language === 'ar' ? 'ar' : 'en';
 }
 
 void boot();

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "StudySlicer",
-  "version": "2.0.0",
-  "description": "Context-aware AI distraction blocker and study session logger for SAT & GAT prep.",
+  "version": "0.0.3",
+  "description": "Context-aware AI distraction blocker and honest engagement timer for standardized tests — SAT, SAAT, GAT, KFUPM, STEP, IELTS, TOEFL — English & Arabic.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

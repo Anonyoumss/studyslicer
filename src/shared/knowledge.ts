@@ -1,36 +1,67 @@
-// ── SAT / GAT knowledge base ────────────────────────────────────────────────
-// Used by the Tier-1 heuristic classifier and to seed LLM prompts.
+// ── Standardized-test knowledge base (SAT, SAAT, GAT/Qiyas, KFUPM, STEP,
+//    IELTS, TOEFL) — English & Arabic. Bilingual keyword rules feed the
+//    Tier-1 heuristic classifier and seed LLM prompts. ──────────────────────
+
+import type { Category, SessionMode } from './types';
 
 export interface KeywordRule {
   pattern: RegExp;
-  category: import('./types').Category;
+  category: Category;
   weight: number; // 1 = weak, 2 = strong
 }
 
+// Arabic script ranges used for bilingual detection.
+export const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+export function containsArabic(text: string): boolean {
+  return ARABIC_RE.test(text);
+}
+
 const SAT_MATH =
-  /\b(sat math|sat\s*math|college board|digital sat|desmos|heart of algebra|problem solving and data analysis|passport to advanced math|linear equations?|systems of equations?|quadratic|exponential|polynomial|radical|rational expression|function notation|rates?|ratios?|percent(age)?|unit conversion|scatterplot|two-way table|probability|expected value|standard deviation|margin of error|confidence interval|sampling|inference|algebra|geometry|trigonometry|circle theorem|triangle|pythagorean|slope|intercept|coordinate plane|inequality|absolute value|complex numbers?|vectors?|matrices|sequences?|series|arithmetic|geometric|logarithm|exponent|word problem|no calculator|calculator section)\b/i;
+  /\b(sat math|digital sat|college board|bluebook|desmos|heart of algebra|problem solving and data analysis|passport to advanced math|linear equations?|systems of equations?|quadratic|exponential|polynomial|radical|function notation|rates?|ratios?|percent(age)?|scatterplot|two-way table|probability|expected value|standard deviation|margin of error|confidence interval|sampling|algebra|geometry|trigonometry|pythagorean|slope|intercept|coordinate plane|inequality|absolute value|logarithm|exponent|word problem)\b/i;
 
 const SAT_RW =
-  /\b(sat reading|sat writing|reading and writing|r&w|command of evidence|words in context|text structure|cross-text connections|central ideas?|details?|inference|command of standard english|boundaries?|form structure and sense|transitions?|rhetorical synthesis|sentence boundaries|punctuation|grammar|usage|expression of ideas?|analysis in history|social studies|us history|world history|economics|psychology|biology passage|literature passage|paired texts?|main idea|author'?s purpose|tone|vocabulary in context|transition words?|thesis|essay|bluebook|answer sheet)\b/i;
+  /\b(sat reading|sat writing|reading and writing|r&w|command of evidence|words in context|text structure|cross-text connections|central ideas?|command of standard english|boundaries|form structure and sense|transitions?|rhetorical synthesis|grammar|usage|expression of ideas|analysis in history|social studies|main idea|author'?s purpose|tone|vocabulary in context|thesis|essay)\b/i;
+
+const SAAT =
+  /\b(saat|التحصيلي|تحصيلي|tahsili|qudas|قدس|نظام قياس التحصيل|science achievement|math achievement|reading achievement|محوسب|qiyas|قياس)\b/i;
 
 const GAT_QUANT =
-  /\b(gat|qudrat|qiyas|general aptitude|ets|graduate record|gre\b|graduate management|gmat|quantitative|quant\b|arithmetic|business math|data interpretation|data sufficiency|problem solving|logical reasoning|critical reasoning|analytical|number series|missing number|percentage|profit|loss|simple interest|compound interest|time and work|time speed distance|pipes? and cisterns?|mixtures?|alligation|ratio and proportion|partnership|average|age problems?|clocks?|calendars?|permutations?|combinations?|probability|statistics|mean median mode|standard deviation| venn diagram|sets?|logic|syllogism|statement and assumption|coding.?decoding|blood relation|direction sense|seating arrangement|puzzle|non verbal|figural|analog)\b/i;
+  /\b(gat|qudrat|qiyas|القدرات|قدرات|القياس|قياس|general aptitude|quantitative|quant\b|كمي|كميّ|arithmetic|data interpretation|data sufficiency|problem solving|logical reasoning|critical reasoning|analytical|number series|percentage|profit|loss|simple interest|compound interest|time and work|time speed distance|ratio and proportion|average|age problems?|permutations?|combinations?|probability|statistics|mean median mode|standard deviation|venn diagram|sets?|logic|syllogism|coding.?decoding|blood relation|direction sense|seating arrangement|puzzle|non verbal|figural|analog|لفظي|لفظيّ)\b/i;
 
 const GAT_VERBAL =
-  /\b(gat|qudrat|qiyas|general aptitude|ets|graduate record|gre\b|graduate management|gmat|verbal|english|antonym|synonym|analogy|sentence completion|reading comprehension|vocabulary|idioms?|phrases?|one word substitution|spelling|error detection|sentence correction|para jumble|paragraph completion|cloze test|fill in the blanks|comprehension|summary|tone and attitude|inference|critical reasoning|assumption|conclusion|argument|flaw|strengthen|weaken)\b/i;
+  /\b(gat|qudrat|qiyas|القدرات|قدرات|القياس|قياس|general aptitude|verbal|english|antonym|synonym|analogy|sentence completion|reading comprehension|vocabulary|idioms?|one word substitution|spelling|error detection|sentence correction|para jumble|paragraph completion|cloze test|fill in the blanks|comprehension|summary|tone and attitude|inference|critical reasoning|assumption|conclusion|argument|flaw|strengthen|weaken|نحو|بلاغة|أدب|ادب|عربي|عربية|لغة عربية)\b/i;
+
+const KFUPM =
+  /\b(kfupm|kfupm early|early admission|petrochem|applied sciences|كلية|جامعة الملك فهد|جامعة الملك فهد للبترول|early admission test)\b/i;
+
+const STEP = /\b(step test|step english|step preparation|sixth term examination|step\b.{0,20}english)\b/i;
+const IELTS = /\b(ielts|ielts prep|ielts writing|ielts speaking|ielts listening|ielts reading|band score|academic ielts|general ielts)\b/i;
+const TOEFL = /\b(toefl|toefl ibt|toefl prep|toefl writing|toefl speaking|toefl listening|toefl reading)\b/i;
+
+// Arabic literature / grammar / Nahw track.
+const AR_TRACK =
+  /\b(نحو|صرف|بلاغة|عروض|أدب|ادب|نصوص|قراءة|تطبيقات لغوية|لغة عربية|النحو|البلاغة|الأدب|النصوص|عربي ثانوي|ثانوية عامة|التحصيلي|بنك الأسئلة|بنك اسئلة)\b/u;
 
 export const KEYWORD_RULES: KeywordRule[] = [
   { pattern: SAT_MATH, category: 'SAT Math', weight: 2 },
   { pattern: SAT_RW, category: 'SAT Reading/Writing', weight: 2 },
+  { pattern: SAAT, category: 'SAAT', weight: 2 },
   { pattern: GAT_QUANT, category: 'GAT Quantitative', weight: 2 },
   { pattern: GAT_VERBAL, category: 'GAT Verbal', weight: 2 },
+  { pattern: KFUPM, category: 'KFUPM', weight: 2 },
+  { pattern: STEP, category: 'STEP', weight: 2 },
+  { pattern: IELTS, category: 'IELTS', weight: 2 },
+  { pattern: TOEFL, category: 'TOEFL', weight: 2 },
+  { pattern: AR_TRACK, category: 'GAT Verbal', weight: 2 },
 ];
 
-// Hard allow signals — official study resources.
-export const STRONG_ALLOW_PATTERNS: { pattern: RegExp; category: import('./types').Category }[] = [
-  { pattern: /collegeboard\.org|bluebook|sat\.org|khanacademy\.org\/sat|desmos\.com/i, category: 'SAT Math' },
-  { pattern: /qudrat\.com|pencil\.me|ilmguru|greens\.edu\.pk|nust\.edu\.pk|nts\.org\.pk|ets\.org/i, category: 'GAT Quantitative' },
-  { pattern: /wikipedia\.org\/(wiki\/)?(Mathematics|Algebra|Geometry|Probability|Statistics|Grammar|Vocabulary)/i, category: 'Uncategorized' },
+// Hard allow signals — official study resources (EN + AR portals).
+export const STRONG_ALLOW_PATTERNS: { pattern: RegExp; category: Category }[] = [
+  { pattern: /collegeboard\.org|sat\.org|khanacademy\.org\/sat|desmos\.com/i, category: 'SAT Math' },
+  { pattern: /qudrat\.com|pencil\.me|ilmguru|greens\.edu\.pk|nust\.edu\.pk|nts\.org\.pk|ets\.org|qiyas\.org|etec\.gov\.sa|noor\.sa|ien\.edu\.sa/i, category: 'GAT Quantitative' },
+  { pattern: /kfupm\.edu\.sa|step\.org|britishcouncil|ielts\.org|toefl\.org|ets\.org\/toefl/i, category: 'Uncategorized' },
+  { pattern: /wikipedia\.org\/(wiki\/)?(Mathematics|Algebra|Geometry|Probability|Statistics|Grammar|Vocabulary|%D8%A7%D9%84%D9%86%D8%AD%D9%88)/i, category: 'Uncategorized' },
 ];
 
 // Social / utility domains that must be evaluated against the ACTIVE session
@@ -44,7 +75,6 @@ export const SOCIAL_DISTRACTION_DOMAINS = [
   '9gag.com', 'imgur.com',
 ];
 
-// Broader distraction set (includes media/entertainment).
 export const DISTRACTION_DOMAINS = [
   'youtube.com/watch', 'netflix.com', 'twitch.tv',
   'reddit.com', 'spotify.com',
@@ -63,7 +93,8 @@ export const AI_CHAT_HOSTS = [
   'character.ai',
 ];
 
-// Built-in "Always Allowed" presets — toggleable in Settings.
+// ── Built-in "Always Allowed" presets — toggleable in Settings. ─────────────
+
 export interface AllowPreset {
   id: string;
   label: string;
@@ -87,17 +118,19 @@ export const ALLOW_PRESETS: AllowPreset[] = [
   {
     id: 'dict',
     label: 'Dictionary & translator',
-    description: 'Merriam-Webster, dict.cc, Google Translate, Linguee',
-    domains: ['merriam-webster.com', 'dict.cc', 'translate.google.com', 'linguee.com', 'cambridge.org'],
+    description: 'Merriam-Webster, dict.cc, Google Translate, Almaany',
+    domains: ['merriam-webster.com', 'dict.cc', 'translate.google.com', 'linguee.com', 'cambridge.org', 'almaany.com'],
   },
   {
     id: 'exam',
     label: 'Official exam portals',
-    description: 'College Board, Qudrat, NUST, ETS',
+    description: 'College Board, Qudrat/Qiyas, ETEC, KFUPM, ETS',
     domains: [
       'collegeboard.org', 'bluebook.collegeboard.com', 'bluebook.collegeboard.org',
       'qudrat.com', 'pencil.me', 'ilmguru.com', 'greens.edu.pk',
-      'nust.edu.pk', 'nts.org.pk', 'ets.org', 'khanacademy.org',
+      'nust.edu.pk', 'nts.org.pk', 'ets.org', 'qiyas.org',
+      'etec.gov.sa', 'noor.sa', 'ien.edu.sa', 'kfupm.edu.sa',
+      'khanacademy.org',
     ],
   },
 ];
@@ -134,9 +167,7 @@ export function extractSearchQuery(url: string): { engine: string; query: string
   }
   for (const eng of SEARCH_ENGINES) {
     if (!eng.hosts.test(u.hostname)) continue;
-    // Wikipedia only counts on search paths
     if (eng.name === 'wikipedia' && !u.pathname.includes('Special:Search') && u.searchParams.get('search') === null) {
-      // /w/index.php?search=... has search param; plain article pages don't
       if (!u.searchParams.has('search')) continue;
     }
     const q = u.searchParams.get(eng.queryParam);
@@ -149,19 +180,25 @@ export function extractSearchQuery(url: string): { engine: string; query: string
 
 // ── Session presets & topic resolution ──────────────────────────────────────
 
-import type { SessionMode } from './types';
-
 export const MODE_LABELS: Record<SessionMode, string> = {
   sat: 'SAT',
-  gat: 'GAT (Qudrat)',
-  both: 'SAT + GAT',
-  custom: 'Custom Session',
+  saat: 'SAAT (التحصيلي)',
+  gat: 'GAT (القدرات)',
+  kfupm: 'KFUPM Early',
+  step: 'STEP',
+  ielts: 'IELTS',
+  toefl: 'TOEFL',
+  custom: 'Custom',
 };
 
 const PRESET_TOPICS: Record<Exclude<SessionMode, 'custom'>, string[]> = {
-  sat: ['SAT Math', 'SAT Reading and Writing', 'Digital SAT practice', 'College Board'],
-  gat: ['GAT Quantitative', 'GAT Verbal', 'Qudrat', 'Qiyas', 'ETS practice'],
-  both: ['SAT Math', 'SAT Reading and Writing', 'GAT Quantitative', 'GAT Verbal', 'Qudrat', 'Qiyas'],
+  sat: ['SAT Math', 'SAT Reading and Writing', 'Digital SAT', 'College Board'],
+  saat: ['SAAT', 'التحصيلي', 'Tahsili', 'Qiyas', 'Saudi achievement test'],
+  gat: ['GAT Quantitative', 'GAT Verbal', 'Qudrat', 'Qiyas', 'القدرات', 'القياس'],
+  kfupm: ['KFUPM Early Admission', 'KFUPM SAT', 'Petrochemical engineering', 'Early admission test'],
+  step: ['STEP English', 'STEP preparation', 'Sixth Term Examination Project'],
+  ielts: ['IELTS', 'IELTS Writing', 'IELTS Speaking', 'IELTS Listening', 'IELTS Reading', 'Band score'],
+  toefl: ['TOEFL iBT', 'TOEFL Writing', 'TOEFL Speaking', 'TOEFL Listening', 'TOEFL Reading'],
 };
 
 /** Topics the active session cares about (for the LLM judge + heuristics). */
@@ -190,7 +227,29 @@ export function effectiveAllowedDomains(
   return out;
 }
 
-// System prompt for the LLM judge.
+// One-click topic suggestions for the dashboard chip input.
+export const TOPIC_SUGGESTIONS = [
+  'SAT Math', 'SAT Reading & Writing', 'SAAT (التحصيلي)',
+  'GAT Quantitative (قدرات كمي)', 'GAT Verbal (قدرات لفظي)',
+  'KFUPM Early SAT', 'STEP English', 'IELTS Prep', 'TOEFL Prep',
+  'English Grammar', 'Arabic Grammar (نحو)', 'Arabic Literature (أدب)',
+];
+
+// Clickable example domains shown in the custom-domain chip input.
+export const DOMAIN_SUGGESTIONS = [
+  'khanacademy.org', 'desmos.com', 'etec.gov.sa', 'qiyas.org', 'noor.sa',
+];
+
+// Reasons offered when ending a locked session.
+export const SESSION_END_REASONS = [
+  'Late night / sleep',
+  'Completed daily study target',
+  'Scheduled break / emergency',
+  'Finished focus block',
+  'Other',
+] as const;
+
+// System prompt for the LLM judge — bilingual, all supported tests.
 export function buildJudgePrompt(ctx: import('./types').PageContext, strictness: import('./types').Strictness, topics: string[]): string {
   const topicList = topics.length ? topics.map((t) => `- ${t}`).join('\n') : '- (none)';
   const strictNote =
@@ -200,11 +259,11 @@ export function buildJudgePrompt(ctx: import('./types').PageContext, strictness:
         ? 'Be lenient: allow anything plausibly useful for studying (reference, tools, practice).'
         : 'Use balanced judgment: allow clearly relevant study content and neutral reference material; block entertainment and unrelated browsing.';
 
-  return `You are the StudySlicer gatekeeper for a student preparing for the SAT (US college admission) and GAT (General Aptitude Test, used in Pakistan/Gulf for graduate admissions).
+  return `You are the StudySlicer gatekeeper for a student preparing for standardized tests: SAT, SAAT (التحصيلي), GAT/Qiyas (القدرات), KFUPM Early Admission, STEP, IELTS and TOEFL — in English AND Arabic.
 
-Decide whether this web page is directly relevant to studying for the SAT or GAT.
+Decide whether this web page is directly relevant to studying for the student's active session topics. Content in Arabic or English both count — e.g. Arabic YouTube lectures, Qiyas/Tahsili PDFs, Arabic Google searches, and English practice material are all valid study content.
 
-User-configured custom study topics:
+User-configured study topics:
 ${topicList}
 
 Strictness: ${strictNote}
@@ -212,14 +271,14 @@ Strictness: ${strictNote}
 Page context:
 - URL: ${ctx.url}
 - Title: ${ctx.title}
-- Search query that led here (if any): ${ctx.query ?? '(none)'}
+- Search query / chat prompt that led here (if any): ${ctx.query ?? '(none)'}
 - Page text snippet: ${ctx.snippet.slice(0, 300)}
 
 Rules:
-- ALLOWED: study guides, practice questions, math/science reference needed for prep, official test materials, educational videos, relevant Wikipedia/reference articles, the user's custom topics.
-- BLOCKED: entertainment, social media scrolling, gaming, news/sports unrelated to study, shopping, general browsing unrelated to SAT/GAT.
+- ALLOWED: study guides, practice questions, math/science reference needed for prep, official test materials, educational videos (any language), relevant Wikipedia/reference articles, the user's session topics.
+- BLOCKED: entertainment, social media scrolling, gaming, news/sports unrelated to study, shopping, general browsing unrelated to the session topics.
 - When in doubt under "strict", block; under "lenient", allow.
 
 Reply with STRICT JSON only, no markdown:
-{"allowed": boolean, "subject": "SAT Math" | "SAT Reading/Writing" | "GAT Quantitative" | "GAT Verbal" | "Distraction" | "Uncategorized", "reason": "one short sentence", "keywords": ["up to 5 short study-related keywords or phrases found in this page that indicate relevance, or empty array"]}`;
+{"allowed": boolean, "subject": "SAT Math" | "SAT Reading/Writing" | "SAAT" | "GAT Quantitative" | "GAT Verbal" | "KFUPM" | "STEP" | "IELTS" | "TOEFL" | "Custom Topic" | "Distraction" | "Uncategorized", "reason": "one short sentence", "keywords": ["up to 5 short study-related keywords or phrases found in this page that indicate relevance, or empty array"]}`;
 }

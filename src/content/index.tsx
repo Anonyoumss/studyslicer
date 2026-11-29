@@ -1,5 +1,6 @@
 import { gatherPageContext } from './pageContext';
 import { hideOverlay, isOverlayMounted, mountOverlay } from './overlay';
+import { hideCompanion, isCompanionMounted, mountCompanion } from './companion';
 import { AI_CHAT_HOSTS } from '../shared/knowledge';
 import type { Category, PageContext, SessionMode } from '../shared/types';
 
@@ -13,20 +14,31 @@ interface ClassifyResponse {
 
 let sessionActive = false;
 let sessionMode: SessionMode | null = null;
+let companionEnabled = true;
 
 async function refreshSessionState(): Promise<void> {
   try {
-    const res = await chrome.storage.local.get('focusSession');
+    const res = await chrome.storage.local.get(['focusSession', 'settings']);
     const s = res.focusSession as { mode?: SessionMode } | undefined;
     sessionActive = !!s?.mode;
     sessionMode = s?.mode ?? null;
+    const st = res.settings as { companionEnabled?: boolean } | undefined;
+    companionEnabled = st?.companionEnabled !== false;
   } catch {
     sessionActive = false;
   }
+  syncCompanion();
+}
+
+function syncCompanion(): void {
+  const shouldShow = sessionActive && companionEnabled;
+  if (shouldShow && !isCompanionMounted()) void mountCompanion();
+  else if (!shouldShow && isCompanionMounted()) hideCompanion();
 }
 void refreshSessionState();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.focusSession) void refreshSessionState();
+  if (area !== 'local') return;
+  if (changes.focusSession || changes.settings) void refreshSessionState();
 });
 
 // ── Subtle "scanning" badge (pre-screen curtain) ────────────────────────────
@@ -40,11 +52,11 @@ function showScanBadge(): void {
   badgeEl.style.cssText =
     'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483646;' +
     'display:flex;align-items:center;gap:8px;padding:6px 16px;border-radius:9999px;' +
-    'background:rgba(20,18,24,0.82);color:#e8def8;font:600 12px/1 "Plus Jakarta Sans",system-ui,sans-serif;' +
+    'background:rgba(28,43,74,0.9);color:#F6F5F1;font:600 12px/1 "IBM Plex Sans",system-ui,sans-serif;' +
     'letter-spacing:0.4px;backdrop-filter:blur(8px);pointer-events:none;' +
     'box-shadow:0 4px 14px rgba(0,0,0,0.25);opacity:0;transition:opacity .18s ease;';
   badgeEl.innerHTML =
-    '<span style="width:8px;height:8px;border-radius:50%;background:#D0BCFF;animation:sspulse 1s infinite"></span>' +
+    '<span style="width:8px;height:8px;border-radius:50%;background:#B8823F;animation:sspulse 1s infinite"></span>' +
     'StudySlicer is scanning this page…';
   const style = document.createElement('style');
   style.textContent =
