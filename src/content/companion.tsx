@@ -6,6 +6,7 @@ import companionCss from './companion.css?inline';
 import type { CompanionState, Settings } from '../shared/types';
 import { applyTheme, resolveMode } from '../shared/theme';
 import { getSettings } from '../shared/settings';
+import { setUiLanguage, t } from '../shared/i18n';
 
 const SPRING = { type: 'spring' as const, stiffness: 700, damping: 47 };
 
@@ -75,15 +76,15 @@ function CompanionCard({ state, onClose, onHint }: {
       transition={SPRING}
     >
       <div className="ss-comp-head">
-        <span className="ss-comp-title">Study companion</span>
-        <button className="ss-comp-x" onClick={onClose} aria-label="Close"><X size={13} /></button>
+        <span className="ss-comp-title">{t('studyCompanionTitle')}</span>
+        <button className="ss-comp-x" onClick={onClose} aria-label={t('close')}><X size={13} /></button>
       </div>
 
       {imgs.length > 0 && (
         <button
           className="ss-dream"
           onClick={() => setImgIdx((i) => (i + 1) % imgs.length)}
-          title="Tap to shuffle dream photo"
+          title={t('tapShuffle')}
         >
           <img src={imgs[imgIdx]} alt="Dream goal" />
           <span className="ss-dream-cap">
@@ -96,19 +97,19 @@ function CompanionCard({ state, onClose, onHint }: {
       )}
 
       <div className="ss-comp-stats">
-        <div><span className="ds-ltr">{fmtDur(state.todayActiveSeconds)}</span><label>today</label></div>
-        <div><span className="ds-ltr">{state.streak}d</span><label>streak</label></div>
+        <div><span className="ds-ltr">{fmtDur(state.todayActiveSeconds)}</span><label>{t('today')}</label></div>
+        <div><span className="ds-ltr">{state.streak}d</span><label>{t('streak')}</label></div>
         <div>
           <span className="ds-ltr">
             {reward ? `${Math.max(0, Math.ceil((state.pomodoro.rewardUntil - Date.now()) / 60000))}m` : '—'}
           </span>
-          <label>{reward ? 'reward' : 'next 25/5'}</label>
+          <label>{reward ? t('reward') : t('next2525')}</label>
         </div>
       </div>
 
       <div className="ss-comp-actions">
         <button className="ss-comp-hint" onClick={onHint}>
-          <Sparkles size={13} /> Study hint
+          <Sparkles size={13} /> {t('studyHint')}
         </button>
       </div>
     </motion.div>
@@ -182,8 +183,8 @@ function CompanionWidget({ settings }: { settings: Settings }) {
         onClick={() => { setOpen((o) => !o); if (!open) void refresh(); }}
         whileTap={{ scale: 0.92 }}
         transition={SPRING}
-        aria-label="Study companion"
-        title={reward ? 'Reward break — enjoy it' : 'Study companion'}
+        aria-label={t('studyCompanionTitle')}
+        title={reward ? t('rewardBreak') : t('studyCompanionTitle')}
       >
         {reward && <span className="ss-comp-dot" />}
         <Mascot mood={mood} />
@@ -204,6 +205,7 @@ export async function mountCompanion(): Promise<void> {
   if (document.getElementById(HOST_ID)) return;
   const settings = await getSettings();
   currentSettings = settings;
+  setUiLanguage(settings.language);
   const mode = resolveMode(settings.darkMode);
 
   hostEl = document.createElement('div');
@@ -220,7 +222,13 @@ export async function mountCompanion(): Promise<void> {
   mountPoint.style.cssText = 'pointer-events:auto;';
   shadow.appendChild(mountPoint);
 
-  applyTheme(hostEl, settings.accent ?? 'navy', mode);
+  applyTheme(hostEl, {
+    theme: settings.theme ?? 'academic',
+    accent: settings.accent ?? 'navy',
+    accentCustom: settings.accentCustom ?? '#1C2B4A',
+    mode,
+  });
+  hostEl.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
   document.documentElement.appendChild(hostEl);
   root = createRoot(mountPoint);
   root.render(<CompanionWidget settings={settings} />);

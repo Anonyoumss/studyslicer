@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>StudySlicer — Privacy Policy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #F6F5F1; --surface: #FFFFFF; --bg-deep: #EEEBE2;
+    --text: #1B1B18; --text-muted: #6B6A62; --heading: #14171F;
+    --accent: #1C2B4A; --highlight: #B8823F; --border: #DEDACD;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14151A; --surface: #1D1F27; --bg-deep: #101116;
+      --text: #ECEAE1; --text-muted: #9A988D; --heading: #F6F5F1;
+      --accent: #5F82C4; --highlight: #D6A268; --border: #353849;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    line-height: 1.7;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; }
+  a { color: var(--accent); }
+  h1 { font-family: Fraunces, serif; font-size: 32px; color: var(--heading); margin: 0 0 4px; }
+  h2 { font-size: 18px; color: var(--heading); margin: 36px 0 10px; }
+  .meta { color: var(--text-muted); font-size: 13px; margin-bottom: 32px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px 28px; }
+  ul { padding-inline-start: 22px; }
+  li { margin: 6px 0; }
+  code { font-family: "IBM Plex Mono", monospace; font-size: 0.9em; background: var(--bg-deep); padding: 1px 6px; border-radius: 6px; }
+  .back { display: inline-block; margin-bottom: 24px; font-size: 14px; font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">&larr; Back to StudySlicer</a>
+  <h1>Privacy Policy</h1>
+  <p class="meta">StudySlicer · MIT License · Last updated for v0.0.4-alpha</p>
+  <div class="card">
+    <p><strong>StudySlicer is free, open-source software licensed under the MIT License.</strong> There is no account, no sign-up, and no developer-owned server. This policy explains exactly what the extension does with your data.</p>
+
+    <h2>Data stored locally (never leaves your browser)</h2>
+    <ul>
+      <li><strong>Activity log:</strong> page titles, URLs, domains, search queries, categories, verdicts, and time spent. Stored in your browser's <code>IndexedDB</code> (via Dexie) and <code>chrome.storage.local</code>.</li>
+      <li><strong>Settings:</strong> your provider choice, API keys, topics, presets, theme, and companion preferences in <code>chrome.storage.local</code>.</li>
+      <li><strong>Verdict cache &amp; learnings:</strong> classification results and learned keywords, also local only.</li>
+    </ul>
+    <p>You can delete everything at any time from <strong>Dashboard → Settings → Clear all data</strong>, or by removing the extension.</p>
+
+    <h2>Data sent to third parties</h2>
+    <p>StudySlicer has <strong>no telemetry, no analytics, and no tracking servers</strong>. The only network requests the extension makes are:</p>
+    <ul>
+      <li><strong>Your chosen AI provider</strong> — page titles, search queries, or chat prompts you submit are sent directly to the provider you configure, under that provider's own terms:
+        <ul>
+          <li><strong>Ollama</strong> — runs on your own machine (e.g. <code>localhost:11434</code>); nothing leaves your computer.</li>
+          <li><strong>Google Gemini / OpenAI / Anthropic</strong> — requests go to that company's API using your own API key. StudySlicer stores keys locally and never transmits them anywhere except to that provider.</li>
+        </ul>
+      </li>
+      <li><strong>Wikimedia Commons API</strong> — only when you set a dream university in Settings, to fetch public-domain campus images for the companion widget.</li>
+    </ul>
+
+    <h2>What StudySlicer never does</h2>
+    <ul>
+      <li>Never sells, shares, or rents your data.</li>
+      <li>Never reads passwords, cookies, or form contents beyond the page title/URL/query shown above.</li>
+      <li>Never runs when no study session is active — it does not judge, classify, or call any AI while idle.</li>
+      <li>Never auto-unlocks a session; ending one requires a written reason.</li>
+    </ul>
+
+    <h2>Open source</h2>
+    <p>Source code: <a href="https://github.com/Anonyoumss/studyslicer">github.com/Anonyoumss/studyslicer</a>. You can audit every line. Contributions welcome under the MIT license.</p>
+  </div>
+</div>
+</body>
+</html>

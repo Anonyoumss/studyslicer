@@ -27,15 +27,16 @@ import {
   ALLOW_PRESETS,
   DOMAIN_SUGGESTIONS,
   MODE_LABELS,
-  SESSION_END_REASONS,
   TOPIC_SUGGESTIONS,
 } from '../shared/knowledge';
 import { applyTheme, resolveMode } from '../shared/theme';
+import { setUiLanguage, t } from '../shared/i18n';
 import type { ConcreteProvider } from '../shared/types';
 import type {
   Analytics,
   LogEntry,
   LlmStatus,
+  SessionMode,
   Settings,
   Strictness,
 } from '../shared/types';
@@ -44,17 +45,37 @@ const SPRING = { type: 'spring' as const, stiffness: 700, damping: 47 };
 
 type Tab = 'log' | 'analytics' | 'settings';
 
-const ACCENT_OPTIONS = [
-  { id: 'navy' as const, label: 'Academic Navy', hex: '#1C2B4A' },
-  { id: 'ochre' as const, label: 'Warm Ochre', hex: '#B8823F' },
+const PROVIDER_OPTIONS: { id: ConcreteProvider; label: string }[] = [
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'ollama', label: 'Ollama' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Claude' },
 ];
 
-const PROVIDER_OPTIONS = [
-  { id: 'gemini', label: 'Google Gemini' },
-  { id: 'ollama', label: 'Ollama Local' },
-  { id: 'openai', label: 'OpenAI' },
-  { id: 'anthropic', label: 'Anthropic Claude' },
-] as const;
+const THEME_OPTIONS = [
+  { id: 'academic' as const, label: 'Tactile Academic' },
+  { id: 'signal' as const, label: 'Counselor Signal' },
+];
+
+const ACCENT_OPTIONS = [
+  { id: 'navy' as const, label: 'Navy', hex: '#1C2B4A' },
+  { id: 'ochre' as const, label: 'Ochre', hex: '#B8823F' },
+  { id: 'teal' as const, label: 'Teal', hex: '#0F6E6E' },
+  { id: 'amber' as const, label: 'Amber', hex: '#C87D28' },
+];
+
+const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
+  { id: 'sat', label: 'SAT' },
+  { id: 'saat', label: 'SAAT (التحصيلي)' },
+  { id: 'gat', label: 'GAT (القدرات)' },
+  { id: 'kfupm', label: 'KFUPM Early' },
+  { id: 'step', label: 'STEP' },
+  { id: 'ielts', label: 'IELTS' },
+  { id: 'toefl', label: 'TOEFL' },
+  { id: 'custom', label: 'Custom' },
+];
+
+const END_REASON_MIN = 80;
 
 function fmtDur(sec?: number): string {
   if (sec === undefined || sec === null) return '—';
@@ -86,7 +107,8 @@ export default function App() {
   const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked' | 'search'>('all');
   const [saved, setSaved] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [endReason, setEndReason] = useState<string>('');
+  const [suggesting, setSuggesting] = useState(false);
+  const [endReason, setEndReason] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -110,13 +132,24 @@ export default function App() {
     void load();
   }, [load]);
 
-  // Live theme: re-apply tokens whenever dark mode / accent / language changes.
+  // Live theme: re-apply tokens whenever theme/accent/mode/language changes.
   useEffect(() => {
     if (!settings) return;
-    applyTheme(document.documentElement, settings.accent, resolveMode(settings.darkMode));
+    setUiLanguage(settings.language);
+    const paint = () =>
+      applyTheme(document.documentElement, {
+        theme: settings.theme ?? 'academic',
+        accent: settings.accent ?? 'navy',
+        accentCustom: settings.accentCustom ?? '#1C2B4A',
+        mode: resolveMode(settings.darkMode),
+      });
+    paint();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', paint);
     document.documentElement.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = settings.language === 'ar' ? 'ar' : 'en';
-  }, [settings?.darkMode, settings?.accent, settings?.language]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => mq.removeEventListener('change', paint);
+  }, [settings?.theme, settings?.accent, settings?.accentCustom, settings?.darkMode, settings?.language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(
     () =>
@@ -134,7 +167,6 @@ export default function App() {
 
   const saveSettings = useCallback(async () => {
     if (!settings) return;
-    // Keep the legacy single-key field in sync with the rotation pool.
     const patch = { ...settings };
     if (patch.geminiApiKeys?.length) patch.geminiApiKey = patch.geminiApiKeys[0];
     await chrome.runtime.sendMessage({ type: 'SET_SETTINGS', settings: patch });
@@ -162,15 +194,52 @@ export default function App() {
   }, [load]);
 
   const endSession = useCallback(async () => {
-    if (!endReason) return;
-    await chrome.runtime.sendMessage({ type: 'END_SESSION', reason: endReason });
-    setSession(null);
-    setEndReason('');
+    if (endReason.trim().length < END_REASON_MIN) return;
+    const r = (await chrome.runtime.sendMessage({ type: 'END_SESSION', reason: endReason.trim() })) as {
+      ok: boolean;
+      error?: string;
+    };
+    if (r.ok) {
+      setSession(null);
+      setEndReason('');
+    } else if (r.error) {
+      alert(r.error);
+    }
   }, [endReason]);
+
+  const suggestTopics = useCallback(async () => {
+    if (!settings) return;
+    setSuggesting(true);
+    const r = (await chrome.runtime.sendMessage({ type: 'SUGGEST_TOPICS' })) as {
+      ok: boolean;
+      topics?: string[];
+    };
+    setSuggesting(false);
+    if (r.ok && r.topics?.length) {
+      const merged = [...settings.customTopics];
+      for (const t of r.topics) {
+        if (!merged.some((x) => x.toLowerCase() === t.toLowerCase())) merged.push(t);
+      }
+      setSettings({ ...settings, customTopics: merged.slice(0, 40) });
+    }
+  }, [settings]);
 
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((s) => (s ? { ...s, [key]: value } : s));
   }, []);
+
+  const togglePopupPreset = useCallback(
+    (id: SessionMode) => {
+      if (!settings) return;
+      const cur = settings.popupPresets ?? [];
+      if (cur.includes(id)) {
+        update('popupPresets', cur.filter((m) => m !== id));
+      } else if (cur.length < 4) {
+        update('popupPresets', [...cur, id]);
+      }
+    },
+    [settings, update],
+  );
 
   const sessionElapsed = session
     ? Math.floor((Date.now() - session.startedAt) / 1000)
@@ -202,23 +271,20 @@ export default function App() {
     const modelField = `${p}Model` as keyof Settings;
     return (
       <div key={p} className="provider-block">
-        <h4 className="provider-name">
-          {p === 'gemini' ? 'Google Gemini' : p === 'openai' ? 'OpenAI' : p === 'anthropic' ? 'Anthropic Claude' : 'Ollama Local'}
-        </h4>
         {p === 'gemini' && (
-          <Field label="API keys">
+          <Field label={t('apiKeys')}>
             <ChipInput
               values={settings.geminiApiKeys}
               onChange={(v) => {
                 update('geminiApiKeys', v);
                 if (v.length) update('geminiApiKey', v[0]);
               }}
-              placeholder="AIza… — add multiple keys for automatic rotation"
+              placeholder="AIza… — multiple keys rotate automatically on quota errors"
             />
           </Field>
         )}
         {p === 'openai' && (
-          <Field label="API key">
+          <Field label={t('apiKey')}>
             <input
               className="input mono"
               type="password"
@@ -229,7 +295,7 @@ export default function App() {
           </Field>
         )}
         {p === 'anthropic' && (
-          <Field label="API key">
+          <Field label={t('apiKey')}>
             <input
               className="input mono"
               type="password"
@@ -240,7 +306,7 @@ export default function App() {
           </Field>
         )}
         {p === 'ollama' && (
-          <Field label="Server URL">
+          <Field label={t('serverUrl')}>
             <input
               className="input mono"
               value={settings.ollamaBaseUrl}
@@ -248,7 +314,7 @@ export default function App() {
             />
           </Field>
         )}
-        <Field label="Model">
+        <Field label={t('model')}>
           <ModelPicker
             provider={p}
             value={(settings[modelField] as string) ?? ''}
@@ -259,13 +325,14 @@ export default function App() {
     );
   };
 
-  const visibleProviders: ConcreteProvider[] =
-    settings?.provider === 'auto' || !settings?.provider
-      ? ['gemini', 'ollama', 'openai', 'anthropic']
-      : [settings.provider as ConcreteProvider];
+  const activeProvider: ConcreteProvider =
+    settings && settings.provider !== 'auto' && settings.provider !== undefined
+      ? (settings.provider as ConcreteProvider)
+      : 'gemini';
 
   const dreamUrls = (settings?.companionDreamImages ?? []).filter((i) => !i.startsWith('data:'));
   const dreamUploads = (settings?.companionDreamImages ?? []).filter((i) => i.startsWith('data:'));
+  const reasonLen = endReason.trim().length;
 
   return (
     <div className="dash">
@@ -277,14 +344,14 @@ export default function App() {
           <h1 className="dash-title">StudySlicer</h1>
           <p className="dash-sub">
             {session
-              ? `${MODE_LABELS[session.mode]} session · ${fmtDur(sessionElapsed)} engaged`
-              : 'Activity log · analytics · settings'}
+              ? `${MODE_LABELS[session.mode]} ${t('sessionWord')} · ${fmtDur(sessionElapsed)} ${t('engagedShort')}`
+              : t('readyNoSession')}
           </p>
         </div>
         <div style={{ marginInlineStart: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           {streak > 0 && (
             <span className="chip chip-primary">
-              <Flame size={13} /> {streak}d streak
+              <Flame size={13} /> {streak}{t('dayStreak')}
             </span>
           )}
           {llmStatus && (
@@ -307,15 +374,15 @@ export default function App() {
       <nav className="dash-tabs">
         <button className={`dash-tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>
           <Search size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
-          Activity Log
+          {t('tabLog')}
         </button>
         <button className={`dash-tab ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
           <BarChart3 size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
-          Analytics
+          {t('tabAnalytics')}
         </button>
         <button className={`dash-tab ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
           <Settings2 size={14} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
-          Settings
+          {t('tabSettings')}
         </button>
       </nav>
 
@@ -324,16 +391,16 @@ export default function App() {
           <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
             {(['all', 'search', 'allowed', 'blocked'] as const).map((f) => (
               <button key={f} className={`dash-tab ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)} style={{ padding: '6px 14px', fontSize: 12 }}>
-                {f}
+                {f === 'all' ? t('filterAll') : f === 'search' ? t('filterSearch') : f === 'allowed' ? t('filterAllowed') : t('filterBlocked')}
               </button>
             ))}
             <button className="btn btn-tonal" style={{ marginInlineStart: 'auto', padding: '6px 14px' }} onClick={() => void load()}>
-              <RefreshCw size={13} /> Refresh
+              <RefreshCw size={13} /> {t('refresh')}
             </button>
           </div>
           {filtered.length === 0 ? (
             <p className="muted" style={{ textAlign: 'center', padding: '32px 0' }}>
-              No activity yet. Start a focus session — every search, prompt and study slice lands here.
+              {t('noActivity')}
             </p>
           ) : (
             <div className="log-list">
@@ -371,12 +438,12 @@ export default function App() {
       {tab === 'analytics' && analytics && (
         <motion.div className="dash-grid" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={SPRING}>
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Study time by category · <span className="ds-ltr">{analytics.days}d</span></h3>
+            <h3 style={{ marginTop: 0 }}>{t('studyTimeByCategory')} · <span className="ds-ltr">{analytics.days}d</span></h3>
             <p className="muted" style={{ fontSize: 12 }}>
-              Engaged: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.allowedSeconds)}</span></strong> ·{' '}
-              Distracted: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.blockedSeconds)}</span></strong> ·{' '}
-              Block rate: <strong className="mono"><span className="ds-ltr">{fmtPct(analytics.blockRate)}</span></strong> ·{' '}
-              Searches today: <strong className="mono"><span className="ds-ltr">{analytics.searchesToday}</span></strong>
+              {t('engagedLbl')}: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.allowedSeconds)}</span></strong> ·{' '}
+              {t('distractedLbl')}: <strong className="mono"><span className="ds-ltr">{fmtDur(analytics.blockedSeconds)}</span></strong> ·{' '}
+              {t('blockRate')}: <strong className="mono"><span className="ds-ltr">{fmtPct(analytics.blockRate)}</span></strong> ·{' '}
+              {t('searchesLbl')}: <strong className="mono"><span className="ds-ltr">{analytics.searchesToday}</span></strong>
             </p>
             <div style={{ marginTop: 18 }}>
               {analytics.byCategory.length === 0 && <p className="muted">No slices recorded in this window yet.</p>}
@@ -393,8 +460,8 @@ export default function App() {
           </section>
 
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Daily breakdown</h3>
-            {analytics.byDay.length === 0 && <p className="muted">No daily data yet.</p>}
+            <h3 style={{ marginTop: 0 }}>{t('dailyBreakdown')}</h3>
+            {analytics.byDay.length === 0 && <p className="muted">{t('noDailyData')}</p>}
             {analytics.byDay.map((d) => {
               const dayTotal = d.seconds || 1;
               return (
@@ -428,67 +495,68 @@ export default function App() {
               </div>
               <div style={{ flex: 1, minWidth: 200 }}>
                 <h3 style={{ margin: 0 }}>
-                  {session ? `${MODE_LABELS[session.mode]} session` : 'No active session'}
+                  {session ? `${MODE_LABELS[session.mode]} ${t('sessionWord')}` : t('noActiveSession')}
                 </h3>
                 <p className="muted" style={{ fontSize: 12, margin: '2px 0 0' }}>
                   {session
-                    ? `Engaged ${fmtDur(sessionElapsed)} · ${session.mode === 'custom' && session.topics?.length ? session.topics.join(', ') : 'preset topics'}`
-                    : 'Sessions end here only.'}
+                    ? `${t('engagedLbl')} ${fmtDur(sessionElapsed)} · ${session.mode === 'custom' && session.topics?.length ? session.topics.join(', ') : 'preset topics'}`
+                    : t('sessionsEndHere')}
                 </p>
               </div>
-              {session && (
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <select
+            </div>
+            {session && (
+              <div style={{ marginTop: 14 }}>
+                <Field label={t('endReasonPlaceholder')}>
+                  <textarea
                     className="input"
-                    style={{ width: 'auto', padding: '7px 10px', fontSize: 12 }}
+                    rows={3}
                     value={endReason}
                     onChange={(e) => setEndReason(e.target.value)}
-                  >
-                    <option value="">End reason…</option>
-                    {SESSION_END_REASONS.map((r) => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
-                  </select>
+                    onPaste={(e) => e.preventDefault()}
+                    onCopy={(e) => e.preventDefault()}
+                    placeholder={t('endReasonPlaceholder')}
+                    style={{ resize: 'vertical', minHeight: 72 }}
+                  />
+                </Field>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
+                  <span className="muted" style={{ fontSize: 12 }} dir="ltr">
+                    {reasonLen}/{END_REASON_MIN} {t('moreChars')}
+                  </span>
                   <button
                     className="btn btn-danger"
-                    disabled={!endReason}
+                    style={{ marginInlineStart: 'auto' }}
+                    disabled={reasonLen < END_REASON_MIN}
                     onClick={() => void endSession()}
                   >
-                    End session
+                    {t('endSession')}
                   </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
 
-          {/* AI providers */}
+          {/* AI provider — sliding pill selector */}
           <section className="card">
             <h3 style={{ marginTop: 0 }}>
               <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
-              AI provider
+              {t('aiProvider')}
             </h3>
-            <Field label="Provider">
-              <select
-                className="input"
-                value={settings.provider === 'auto' ? 'gemini' : settings.provider}
-                onChange={(e) => update('provider', e.target.value as Settings['provider'])}
-              >
-                {PROVIDER_OPTIONS.map((p) => (
-                  <option key={p.id} value={p.id}>{p.label}</option>
-                ))}
-              </select>
+            <Field label={t('provider')}>
+              <SegmentedControl
+                options={PROVIDER_OPTIONS.map((p) => ({ id: p.id, label: p.label }))}
+                value={activeProvider}
+                onChange={(v) => update('provider', v)}
+              />
             </Field>
             <div className="settings-grid" style={{ marginTop: 8 }}>
-              {visibleProviders.map((p) => (
-                <div key={p}>{renderProviderFields(p)}</div>
-              ))}
+              {renderProviderFields(activeProvider)}
             </div>
-            <Field label="Strictness">
+            <Field label={t('strictness')}>
               <SegmentedControl
                 options={[
-                  { id: 'lenient', label: 'Lenient' },
-                  { id: 'balanced', label: 'Balanced' },
-                  { id: 'strict', label: 'Strict' },
+                  { id: 'lenient', label: t('lenient') },
+                  { id: 'balanced', label: t('balanced') },
+                  { id: 'strict', label: t('strict') },
                 ]}
                 value={settings.strictness}
                 onChange={(v) => update('strictness', v as Strictness)}
@@ -498,14 +566,14 @@ export default function App() {
             <div className="settings-actions">
               <button className="btn btn-primary" onClick={() => void saveSettings()}>
                 {saved ? <CheckCircle2 size={15} /> : <Download size={15} />}
-                {saved ? 'Saved' : 'Save settings'}
+                {saved ? t('saved') : t('saveSettings')}
               </button>
               <button className="btn btn-tonal" onClick={() => void testConnection()} disabled={testing}>
                 {testing ? <RefreshCw size={15} /> : <Activity size={15} />}
-                {testing ? 'Testing…' : 'Test AI connection'}
+                {testing ? t('testing') : t('testAi')}
               </button>
               <button className="btn btn-danger" onClick={() => void clearData()}>
-                <Trash2 size={15} /> Clear all data
+                <Trash2 size={15} /> {t('clearData')}
               </button>
             </div>
             {llmStatus?.lastError && (
@@ -517,17 +585,52 @@ export default function App() {
 
           {/* Study configuration */}
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Study topics</h3>
-            <Field label="Custom topics">
-              <ChipInput
-                values={settings.customTopics}
-                onChange={(v) => update('customTopics', v)}
-                suggestions={TOPIC_SUGGESTIONS}
-                placeholder="Type a topic and press Enter…"
-              />
+            <h3 style={{ marginTop: 0 }}>{t('studyTopics')}</h3>
+            <Field label={t('customTopics')}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <div style={{ flex: 1 }}>
+                  <ChipInput
+                    values={settings.customTopics}
+                    onChange={(v) => update('customTopics', v)}
+                    suggestions={TOPIC_SUGGESTIONS}
+                    placeholder={t('addTopicPh')}
+                  />
+                </div>
+                <button
+                  className="btn btn-tonal"
+                  style={{ padding: '8px 14px', fontSize: 12, whiteSpace: 'nowrap' }}
+                  disabled={suggesting}
+                  onClick={() => void suggestTopics()}
+                  title="Generate topics from your recent study history via your AI provider"
+                >
+                  <Sparkles size={13} /> {suggesting ? t('suggesting') : t('suggestTopics')}
+                </button>
+              </div>
             </Field>
 
-            <Field label="Always-allowed presets">
+            <Field label={t('popupPresetsLbl')}>
+              <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>{t('popupPresetsHint')}</p>
+              <div className="preset-grid">
+                {POPUP_MODE_OPTIONS.map((m) => {
+                  const on = (settings.popupPresets ?? []).includes(m.id);
+                  const full = !on && (settings.popupPresets ?? []).length >= 4;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`preset-chip ${on ? 'on' : ''}`}
+                      disabled={full}
+                      onClick={() => togglePopupPreset(m.id)}
+                      style={full ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                    >
+                      {on ? '✓ ' : ''}{m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </Field>
+
+            <Field label={t('alwaysAllowed')}>
               <div className="preset-grid">
                 {ALLOW_PRESETS.map((p) => {
                   const on = settings.presetAllowlist.includes(p.id);
@@ -544,7 +647,7 @@ export default function App() {
                             : [...settings.presetAllowlist, p.id],
                         )
                       }
-                      title={p.description}
+                      title={`${p.description} — e.g. ${p.domains.slice(0, 3).join(', ')}`}
                     >
                       {on ? '✓ ' : ''}{p.label}
                     </button>
@@ -553,32 +656,126 @@ export default function App() {
               </div>
             </Field>
 
-            <Field label="Custom always-allowed domains">
+            <Field label={t('customAllowedDomains')}>
               <ChipInput
                 values={settings.allowedDomains}
                 onChange={(v) => update('allowedDomains', v)}
                 suggestions={DOMAIN_SUGGESTIONS}
-                placeholder="domain.com…"
+                placeholder={t('domainPh')}
               />
+            </Field>
+          </section>
+
+          {/* Dream goal profile */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>
+              <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
+              {t('dreamUniversity')}
+            </h3>
+            <div className="settings-grid">
+              <Field label={t('dreamUniversity')}>
+                <input
+                  className="input"
+                  value={settings.dreamUniversity}
+                  onChange={(e) => update('dreamUniversity', e.target.value)}
+                  placeholder={t('dreamUniPh')}
+                />
+              </Field>
+              <Field label={t('dreamExam')}>
+                <input
+                  className="input"
+                  value={settings.dreamExam}
+                  onChange={(e) => update('dreamExam', e.target.value)}
+                  placeholder={t('dreamExamPh')}
+                />
+              </Field>
+              <Field label={t('dreamScore')}>
+                <input
+                  className="input"
+                  value={settings.dreamScore}
+                  onChange={(e) => update('dreamScore', e.target.value)}
+                  placeholder={t('dreamScorePh')}
+                />
+              </Field>
+            </div>
+            <p className="muted" style={{ fontSize: 12, margin: '0 0 12px' }}>
+              Campus images for your university are fetched automatically from Wikimedia Commons; add your own URLs or uploads as backup. The companion generates a fresh motivational line from your goal via your AI provider.
+            </p>
+            <Field label={t('motivationalLine')}>
+              <ChipInput
+                values={settings.companionMotto ? settings.companionMotto.split('\n').filter(Boolean) : []}
+                onChange={(v) => update('companionMotto', v.join('\n'))}
+                placeholder={t('motivationalPh')}
+              />
+            </Field>
+            <Field label={t('dreamPhotos')}>
+              <ChipInput
+                values={dreamUrls}
+                onChange={(v) => {
+                  const uploads = settings.companionDreamImages.filter((i) => i.startsWith('data:'));
+                  update('companionDreamImages', [...v, ...uploads]);
+                }}
+                placeholder={t('imageUrlPh')}
+              />
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={onDreamFile}
+                />
+                <button type="button" className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={() => fileRef.current?.click()}>
+                  <ImagePlus size={14} /> {t('uploadPhoto')}
+                </button>
+                {dreamUploads.map((src, i) => (
+                  <span key={i} style={{ position: 'relative', display: 'inline-block' }}>
+                    <img
+                      src={src}
+                      alt=""
+                      style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 12, border: '1px solid var(--border)' }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Remove photo"
+                      onClick={() =>
+                        update('companionDreamImages', [
+                          ...dreamUrls,
+                          ...dreamUploads.filter((_, j) => j !== i),
+                        ])
+                      }
+                      style={{
+                        position: 'absolute', top: -6, insetInlineEnd: -6,
+                        width: 18, height: 18, borderRadius: '50%',
+                        border: '1px solid var(--border)', background: 'var(--surface)',
+                        color: 'var(--text)', cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                      }}
+                    >
+                      <X size={10} strokeWidth={3} />
+                    </button>
+                  </span>
+                ))}
+              </div>
             </Field>
           </section>
 
           {/* Appearance */}
           <section className="card">
-            <h3 style={{ marginTop: 0 }}>Appearance</h3>
+            <h3 style={{ marginTop: 0 }}>{t('appearance')}</h3>
             <div className="settings-grid">
-              <Field label="Theme">
+              <Field label={t('theme')}>
                 <SegmentedControl
                   options={[
-                    { id: 'light', label: 'Paper', icon: <Sun size={13} /> },
-                    { id: 'dark', label: 'Slate', icon: <Moon size={13} /> },
-                    { id: 'system', label: 'Auto', icon: <Monitor size={13} /> },
+                    { id: 'light', label: t('light'), icon: <Sun size={13} /> },
+                    { id: 'dark', label: t('dark'), icon: <Moon size={13} /> },
+                    { id: 'system', label: t('auto'), icon: <Monitor size={13} /> },
                   ]}
                   value={settings.darkMode}
                   onChange={(v) => update('darkMode', v)}
                 />
               </Field>
-              <Field label="Interface language">
+              <Field label={t('interfaceLanguage')}>
                 <SegmentedControl
                   options={[
                     { id: 'en', label: 'English' },
@@ -588,8 +785,15 @@ export default function App() {
                   onChange={(v) => update('language', v)}
                 />
               </Field>
+              <Field label={t('surfaceTheme')}>
+                <SegmentedControl
+                  options={THEME_OPTIONS.map((o) => ({ id: o.id, label: o.label }))}
+                  value={settings.theme ?? 'academic'}
+                  onChange={(v) => update('theme', v)}
+                />
+              </Field>
             </div>
-            <Field label="Brand accent">
+            <Field label={t('brandAccent')}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 {ACCENT_OPTIONS.map((a) => (
                   <button
@@ -602,127 +806,54 @@ export default function App() {
                     title={a.label}
                   />
                 ))}
+                <button
+                  type="button"
+                  className={`swatch ${settings.accent === 'custom' ? 'active' : ''}`}
+                  style={{
+                    background: `conic-gradient(#1C2B4A, #B8823F, #0F6E6E, #C87D28, #1C2B4A)`,
+                  }}
+                  onClick={() => update('accent', 'custom')}
+                  aria-label={t('customColor')}
+                  title={t('customColor')}
+                />
+                {settings.accent === 'custom' && (
+                  <input
+                    type="color"
+                    value={/^#[0-9a-fA-F]{6}$/.test(settings.accentCustom) ? settings.accentCustom : '#1C2B4A'}
+                    onChange={(e) => update('accentCustom', e.target.value)}
+                    style={{ width: 36, height: 36, borderRadius: '50%', border: '1px solid var(--border)', background: 'none', padding: 0, cursor: 'pointer' }}
+                    aria-label={t('customColor')}
+                  />
+                )}
                 <span className="muted" style={{ fontSize: 12 }}>
-                  {ACCENT_OPTIONS.find((a) => a.id === settings.accent)?.label}
+                  {settings.accent === 'custom' ? settings.accentCustom : ACCENT_OPTIONS.find((a) => a.id === settings.accent)?.label}
                 </span>
               </div>
             </Field>
-          </section>
-
-          {/* Quiet hours */}
-          <section className="card">
-            <h3 style={{ marginTop: 0 }}>Quiet hours</h3>
-            <div className="quiet-row">
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={settings.quietHours.enabled}
-                  onChange={(e) =>
-                    update('quietHours', { ...settings.quietHours, enabled: e.target.checked })
-                  }
-                />
-                Auto-unlock sessions during quiet hours
-              </label>
-              {settings.quietHours.enabled && (
-                <>
-                  <input
-                    type="time"
-                    value={settings.quietHours.start}
-                    onChange={(e) =>
-                      update('quietHours', { ...settings.quietHours, start: e.target.value })
-                    }
-                  />
-                  <span className="muted" style={{ fontSize: 12 }}>to</span>
-                  <input
-                    type="time"
-                    value={settings.quietHours.end}
-                    onChange={(e) =>
-                      update('quietHours', { ...settings.quietHours, end: e.target.value })
-                    }
-                  />
-                </>
-              )}
-            </div>
           </section>
 
           {/* Study companion */}
           <section className="card">
             <h3 style={{ marginTop: 0 }}>
               <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
-              Study companion
+              {t('studyCompanion')}
             </h3>
-            <div className="preset-grid" style={{ marginBottom: 14 }}>
+            <div className="preset-grid" style={{ marginBottom: 4 }}>
               <button
                 type="button"
                 className={`preset-chip ${settings.companionEnabled ? 'on' : ''}`}
                 onClick={() => update('companionEnabled', !settings.companionEnabled)}
               >
-                {settings.companionEnabled ? '✓ ' : ''}Corner companion enabled
+                {settings.companionEnabled ? '✓ ' : ''}{t('companionEnabled')}
               </button>
             </div>
-            {settings.companionEnabled && (
-              <>
-                <Field label="Motivational line">
-                  <input
-                    className="input"
-                    value={settings.companionMotto}
-                    onChange={(e) => update('companionMotto', e.target.value)}
-                    placeholder="Keep walking — KFUPM is waiting"
-                  />
-                </Field>
-                <Field label="Dream goal photos">
-                  <ChipInput
-                    values={dreamUrls}
-                    onChange={(v) => {
-                      const uploads = settings.companionDreamImages.filter((i) => i.startsWith('data:'));
-                      update('companionDreamImages', [...v, ...uploads]);
-                    }}
-                    placeholder="Image URL…"
-                  />
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept="image/*"
-                      style={{ display: 'none' }}
-                      onChange={onDreamFile}
-                    />
-                    <button type="button" className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={() => fileRef.current?.click()}>
-                      <ImagePlus size={14} /> Upload photo
-                    </button>
-                    {dreamUploads.map((src, i) => (
-                      <span key={i} style={{ position: 'relative', display: 'inline-block' }}>
-                        <img
-                          src={src}
-                          alt=""
-                          style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' }}
-                        />
-                        <button
-                          type="button"
-                          aria-label="Remove photo"
-                          onClick={() =>
-                            update('companionDreamImages', [
-                              ...dreamUrls,
-                              ...dreamUploads.filter((_, j) => j !== i),
-                            ])
-                          }
-                          style={{
-                            position: 'absolute', top: -6, insetInlineEnd: -6,
-                            width: 18, height: 18, borderRadius: '50%',
-                            border: '1px solid var(--border)', background: 'var(--surface)',
-                            color: 'var(--text)', cursor: 'pointer',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
-                          }}
-                        >
-                          <X size={10} strokeWidth={3} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                </Field>
-              </>
-            )}
           </section>
+
+          <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
+            <a href="privacy.html" target="_blank" rel="noreferrer">{t('privacyPolicy')}</a>
+            {' · '}
+            <a href="terms.html" target="_blank" rel="noreferrer">{t('termsOfService')}</a>
+          </p>
         </motion.div>
       )}
     </div>

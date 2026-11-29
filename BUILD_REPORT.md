@@ -1,16 +1,44 @@
-# StudySlicer — Build Report (v0.0.3-alpha)
+# StudySlicer — Build Report (v0.0.4-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
 distraction blocking, honest engagement timing, bilingual EN/AR support, and a
-total study audit trail — styled with the **Tactile Academic & Editorial
-Design System v1.0** (Warm Paper / Deep Slate, Academic Navy & Warm Ochre).
+total study audit trail — now on a **hybrid design system**: your custom color
+palettes (Tactile Academic / Counselor Signal) rendered with Material 3
+Expressive geometry and spring motion.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.3` — **Alpha phase**. Tagged `v0.0.3-alpha`.
+- **Version:** `0.0.4` — **Alpha phase**. Tagged `v0.0.4-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
-  (IndexedDB) · Framer Motion · lucide-react · Fontsource (IBM Plex Sans,
-  IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+  (IndexedDB) · Framer Motion · anime.js + motion (landing) · lucide-react ·
+  Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0a. v0.0.4-alpha changelog (hybrid DS + feature round)
+
+| Area | v0.0.3-alpha | v0.0.4-alpha |
+|---|---|---|
+| Logo | Prism-blade emblem | **Open book + broken-circle pocket clock** (navy/ochre, transparent); PNGs re-rasterized with alpha |
+| Extension DS | Tactile Academic only | **Your palettes + M3 Expressive geometry**: Tactile Academic (paper/slate + navy/ochre) and Counselor Signal (mineral mist + teal/amber) surfaces, 4 brand accents + custom hex picker, 24–28 px cards, pill buttons, `700/47` + `1400/67` springs |
+| Theme labels | "Paper / Slate / Auto" | **Light / Dark / Auto** segmented control with Sun/Moon/Monitor icons; live system-theme listener |
+| Arabic | `dir=rtl` only | **Real translations**: `shared/i18n.ts` dictionary wired through popup, dashboard, Focus Shield, companion; numbers/timers LTR-isolated |
+| Popup presets | All 8 modes | **Max 4**, user-chosen in Settings (`popupPresets`) |
+| Idle behavior | Verdicts shown while inactive | **Zero judging when no session**: content skips CLASSIFY, popup shows "Ready — no active session", `currentTab` verdict gated on session |
+| Session end | Reason dropdown + quiet-hours auto-unlock | **Written reason ≥80 chars** (paste/copy disabled, enforced in background); quiet hours removed entirely |
+| AI provider UI | Dropdown | **Animated sliding pill selector** (Gemini · Ollama · OpenAI · Claude), only selected provider's fields render; full Gemini catalog (3.1-flash default, 3.5-flash-lite, 3.8-flash, 4-hydrogen, 4-neon, 4-carbon + custom) |
+| Topic suggestions | Static chips only | **"Suggest topics" button** → `SUGGEST_TOPICS` message → AI generates sub-topics from 14-day allowed-study history, offline keyword fallback |
+| Always-allowed | incl. `nur.sa`, `qiyas.sa`, Desmos in generic calc preset | `noor.moe.gov.sa`/`nur.sa` removed; presets split into **Khan Academy, Desmos Graphing, ETEC/Qiyas Portal (`etec.gov.sa`), Pomodoro timers, Dictionary & translators, Official exam portals**; `calc`→`desmos` id migration |
+| Dream goal | Free-text motto + manual image URLs only | **Dream Goal Profile**: university + target exam + target score; **Wikimedia Commons API** auto-curates campus images (cached per university); AI-generated motivational line referencing the goal (cached per goal tuple, offline fallback); custom quote chips + uploads kept |
+| Dashboard | — | **React ErrorBoundary** fallback so the dashboard can never black-screen; settings footer links Privacy/Terms |
+| Legal | — | `docs/privacy.html` + `docs/terms.html` (MIT, local storage, provider terms), also shipped inside the extension via `public/` |
+| Landing page | Static DS page | **EN/عربي toggle + Light/Dark toggle**, blocking-first copy, "Built for students preparing for standardized tests" on its own line, functional HTML/CSS demos (popup ring, Focus Shield, companion) animated with **anime.js**, exam badges, footer legal links |
+| README | Text architecture | **Rendered SVG architecture diagram** with clickable anchors (`#installation`, `#ai-providers`, `#architecture`, `#privacy`), `docs/assets/` UI previews, **"Download Extension (ZIP)"** label |
+
+### Bug fixes
+- Dashboard black-screen crash path closed via ErrorBoundary + simplified boot.
+- `getSettings()` migration: legacy `quietHours` deleted, `calc` preset id → `desmos`, `popupPresets` validated to ≤4 known modes.
+- `END_SESSION` enforces the 80-char minimum in the service worker, not just the UI.
 
 ---
 
@@ -206,7 +234,7 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v0.0.3-alpha` pushed → Release workflow builds `studyslicer-v0.0.3-alpha.zip` |
+| Tag | `v0.0.4-alpha` pushed → Release workflow builds `studyslicer-v0.0.4-alpha.zip` |
 | Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
 | Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { MODE_LABELS } from '../shared/knowledge';
 import { getLiveSummary, getSettings } from '../shared/settings';
+import { setUiLanguage, t } from '../shared/i18n';
 import type {
   LiveSummary,
   LlmStatus,
@@ -108,20 +109,21 @@ export default function App() {
     };
     if (res.ok && res.state) setState(res.state);
     const st = await getSettings();
+    setUiLanguage(st.language);
     setSettings(st);
     setCustomTopics(st.customTopics);
 
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.id && tab.url?.startsWith('http')) {
-        setTabUrl(tab.url);
+      const isHttp = !!tab?.url?.startsWith('http');
+      setTabUrl(isHttp && tab?.url ? tab.url : '');
+      if (tab?.id && isHttp && res.state?.session) {
         const v = (await chrome.runtime.sendMessage({
           type: 'GET_VERDICT_STATE',
           tabId: tab.id,
         })) as { ok: boolean; verdict?: VerdictResult | null };
         setTabVerdict(v.verdict ?? null);
       } else {
-        setTabUrl('');
         setTabVerdict(null);
       }
     } catch {
@@ -215,8 +217,13 @@ export default function App() {
     llm.reachable === true
       ? `AI live · ${llm.provider}`
       : llm.reachable === false
-        ? 'AI offline · heuristics'
-        : 'Checking AI…';
+        ? t('aiOffline')
+        : t('aiChecking');
+
+  const visibleModes = (settings?.popupPresets ?? ['sat', 'gat', 'saat', 'custom'])
+    .map((id) => MODES.find((m) => m.id === id))
+    .filter((m): m is (typeof MODES)[number] => !!m)
+    .slice(0, 4);
 
   const customReady = (settings?.customTopics.length ?? 0) > 0 || customTopics.length > 0;
 
@@ -236,7 +243,7 @@ export default function App() {
         {/* Session presets */}
         <div className="card">
           <div className="mode-grid">
-            {MODES.map(({ id, icon: Icon }) => {
+            {visibleModes.map(({ id, icon: Icon }) => {
               const active = session?.mode === id;
               return (
                 <motion.button
@@ -254,7 +261,7 @@ export default function App() {
           </div>
           {session ? (
             <p className="session-locked-note">
-              <Lock size={12} /> End sessions in Dashboard → Settings.
+              <Lock size={12} /> {t('sessionLocked')}
               {session.mode === 'custom' && session.topics?.length ? (
                 <span className="session-topics"> · {session.topics.slice(0, 3).join(', ')}{session.topics.length > 3 ? '…' : ''}</span>
               ) : null}
@@ -273,7 +280,7 @@ export default function App() {
                 <input
                   className="chip-input"
                   value={customDraft}
-                  placeholder={customTopics.length ? '' : 'Add a topic, press Enter…'}
+                  placeholder={customTopics.length ? '' : t('addTopicEnter')}
                   onChange={(e) => setCustomDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ',') {
@@ -290,20 +297,20 @@ export default function App() {
                   disabled={customTopics.length === 0}
                   onClick={() => void startCustomWithTopics()}
                 >
-                  Start custom session
+                  {t('startCustom')}
                 </button>
                 <button
                   className="btn btn-tonal"
                   style={{ padding: '8px 14px', fontSize: 12 }}
                   onClick={() => setCustomEditorOpen(false)}
                 >
-                  Cancel
+                  {t('cancel')}
                 </button>
               </div>
             </div>
           ) : (
             <p className="muted" style={{ fontSize: 12, margin: '10px 2px 0', textAlign: 'center' }}>
-              {customReady ? 'Pick a test above, or Custom for your own topics.' : 'Pick a test above — Custom lets you type topics inline.'}
+              {customReady ? t('customReady') : t('pickTest')}
             </p>
           )}
         </div>
@@ -322,7 +329,7 @@ export default function App() {
             </svg>
             <div className="timer-center">
               <div className="timer-value mono"><span className="ds-ltr">{session ? fmt(elapsed) : '00:00'}</span></div>
-              <div className="timer-label">{rewardActive ? `reward · ${rewardMins}m` : session ? 'engaged' : 'idle'}</div>
+              <div className="timer-label">{rewardActive ? `reward · ${rewardMins}m` : session ? t('engaged') : t('idle')}</div>
             </div>
           </div>
           {session && !rewardActive && (
@@ -332,7 +339,7 @@ export default function App() {
           )}
           {rewardActive && (
             <span className="chip chip-highlight reward-badge">
-              <Flame size={12} /> Reward break — {rewardMins}m left
+              <Flame size={12} /> {t('rewardBreak')} · {rewardMins}m {t('left')}
             </span>
           )}
         </div>
@@ -345,7 +352,7 @@ export default function App() {
         </div>
 
         {/* Current page verdict */}
-        {tabUrl && (
+        {session ? (
           <div className="current-verdict">
             {tabVerdict ? (
               <span className={`chip ${tabVerdict.verdict === 'ALLOWED' ? 'chip-allowed' : 'chip-blocked'}`}>
@@ -356,32 +363,37 @@ export default function App() {
             )}
             <span className="url ds-ltr">{tabUrl}</span>
           </div>
+        ) : (
+          <div className="current-verdict">
+            <span className="chip chip-neutral">{t('readyNoSession')}</span>
+            <span className="url ds-ltr">{tabUrl}</span>
+          </div>
         )}
 
         {/* Quick stats */}
         <div className="stat-grid">
           <div className="stat-card">
             <div className="stat-value"><span className="ds-ltr">{state?.todayStats.searches ?? summary?.todayStats.searches ?? 0}</span></div>
-            <div className="stat-label">Searches today</div>
+            <div className="stat-label">{t('searchesToday')}</div>
           </div>
           <div className="stat-card">
             <div className="stat-value"><span className="ds-ltr">{state?.todayStats.blocked ?? summary?.todayStats.blocked ?? 0}</span></div>
-            <div className="stat-label">Blocked</div>
+            <div className="stat-label">{t('blocked')}</div>
           </div>
           <div className="stat-card">
             <div className="stat-value"><span className="ds-ltr">{fmtHMS(state?.todayStats.allowedSeconds ?? summary?.todayStats.allowedSeconds ?? 0)}</span></div>
-            <div className="stat-label">Studied</div>
+            <div className="stat-label">{t('studied')}</div>
           </div>
           <div className="stat-card">
             <div className="stat-value"><span className="ds-ltr">{fmtHMS(state?.todayStats.blockedSeconds ?? summary?.todayStats.blockedSeconds ?? 0)}</span></div>
-            <div className="stat-label">Distracted</div>
+            <div className="stat-label">{t('distracted')}</div>
           </div>
         </div>
       </div>
 
       <div className="popup-footer">
         <button className="btn btn-tonal" onClick={openDashboard}>
-          <LayoutDashboard size={15} /> Dashboard
+          <LayoutDashboard size={15} /> {t('dashboard')}
         </button>
       </div>
     </>

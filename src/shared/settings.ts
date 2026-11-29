@@ -21,14 +21,24 @@ export const DEFAULT_SETTINGS: Settings = {
   strictness: 'balanced',
   customTopics: [],
   allowedDomains: [],
-  presetAllowlist: ['pomodoro', 'calc', 'dict', 'exam'],
+  presetAllowlist: ['pomodoro', 'desmos', 'dict', 'khan'],
   darkMode: 'system',
+  theme: 'academic',
   accent: 'navy',
+  accentCustom: '#1C2B4A',
   language: 'en',
-  quietHours: { enabled: false, start: '23:30', end: '05:00' },
+  popupPresets: ['sat', 'gat', 'saat', 'custom'],
   companionEnabled: true,
-  companionMotto: 'Keep walking — your dream university is waiting.',
+  companionMotto: '',
   companionDreamImages: [],
+  dreamUniversity: '',
+  dreamExam: '',
+  dreamScore: '',
+};
+
+// Rename allowlist preset ids across versions.
+const PRESET_ID_MIGRATION: Record<string, string> = {
+  calc: 'desmos',
 };
 
 const SETTINGS_KEY = 'settings';
@@ -47,6 +57,15 @@ export async function getSettings(): Promise<Settings> {
     s.geminiApiKeys = [s.geminiApiKey, ...s.geminiApiKeys];
   }
   if (!s.geminiApiKeys.length && s.geminiApiKey) s.geminiApiKeys = [s.geminiApiKey];
+  // Migrate legacy preset ids + dropped fields.
+  const migrated = (s.presetAllowlist ?? []).map((id) => PRESET_ID_MIGRATION[id] ?? id);
+  s.presetAllowlist = [...new Set(migrated)];
+  s.popupPresets = (s.popupPresets ?? []).filter((m) =>
+    ['sat', 'saat', 'gat', 'kfupm', 'step', 'ielts', 'toefl', 'custom'].includes(m),
+  ).slice(0, 4);
+  if (!s.popupPresets.length) s.popupPresets = [...DEFAULT_SETTINGS.popupPresets];
+  // @ts-expect-error legacy field removed in 0.0.4
+  delete s.quietHours;
   return s;
 }
 

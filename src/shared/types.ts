@@ -26,13 +26,9 @@ export type LlmProvider = 'auto' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
 export type ConcreteProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
 export type Strictness = 'lenient' | 'balanced' | 'strict';
-export type BrandAccent = 'navy' | 'ochre';
-
-export interface QuietHours {
-  enabled: boolean;
-  start: string; // "HH:MM" 24h
-  end: string;   // "HH:MM" 24h
-}
+export type UiTheme = 'academic' | 'signal';
+export type AccentId = 'navy' | 'ochre' | 'teal' | 'amber' | 'custom';
+export type UiLanguage = 'en' | 'ar';
 
 export interface Settings {
   provider: LlmProvider;
@@ -50,12 +46,17 @@ export interface Settings {
   allowedDomains: string[];
   presetAllowlist: string[];
   darkMode: 'system' | 'light' | 'dark';
-  accent: BrandAccent;
-  language: 'en' | 'ar';
-  quietHours: QuietHours;
+  theme: UiTheme;
+  accent: AccentId;
+  accentCustom: string;
+  language: UiLanguage;
+  popupPresets: SessionMode[]; // which presets (max 4) show in the popup
   companionEnabled: boolean;
   companionMotto: string;
   companionDreamImages: string[];
+  dreamUniversity: string;
+  dreamExam: string;
+  dreamScore: string;
 }
 
 export interface FocusSession {
@@ -193,6 +194,7 @@ export type Message =
   | { type: 'GET_STREAK' }
   | { type: 'GET_COMPANION_STATE' }
   | { type: 'COMPANION_HINT' }
+  | { type: 'SUGGEST_TOPICS' }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 
@@ -215,9 +217,11 @@ export interface CompanionState {
   todayActiveSeconds: number;
   streak: number;
   pomodoro: PomodoroState;
-  motto: string;
+  motto: string;          // generated dream line (falls back to user motto)
+  userMotto: string;
   dreamImages: string[];
   topics: string[];
+  goal: { university: string; exam: string; score: string };
 }
 
 export interface LogEntry {

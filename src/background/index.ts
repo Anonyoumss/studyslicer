@@ -58,35 +58,8 @@ void rehydrate();
 void updateLiveSummary();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'studyslicer-tick') {
-    void tick().then(() => void maybeQuietUnlock());
-  }
+  if (alarm.name === 'studyslicer-tick') void tick();
 });
-
-// ── Quiet hours: auto-unlock during configured late-night/early-morning ────
-
-function minutesOfDay(d: Date): number {
-  return d.getHours() * 60 + d.getMinutes();
-}
-
-function parseHM(s: string): number {
-  const [h, m] = s.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-
-async function maybeQuietUnlock(): Promise<void> {
-  const session = await getSession();
-  if (!session) return;
-  const settings = await getSettings();
-  const q = settings.quietHours;
-  if (!q?.enabled) return;
-  const now = minutesOfDay(new Date());
-  const start = parseHM(q.start);
-  const end = parseHM(q.end);
-  const inside = start <= end ? now >= start && now < end : now >= start || now < end;
-  if (!inside) return;
-  await endSession('Quiet hours');
-}
 
 /** End the active session, unblock every tab, and record the reason. */
 async function endSession(reason: string): Promise<void> {
@@ -230,7 +203,12 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           break;
         }
         case 'END_SESSION': {
-          const reason = (msg.reason ?? '').trim() || 'No reason given';
+          // Written reason required: minimum 80 characters, enforced here too.
+          const reason = (msg.reason ?? '').trim();
+          if (reason.length < 80) {
+            sendResponse({ ok: false, error: 'A genuine reason of at least 80 characters is required.' });
+            break;
+          }
           await endSession(reason);
           sendResponse({ ok: true });
           break;
@@ -252,15 +230,25 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
             todayActiveSeconds: summary?.todayStats.allowedSeconds ?? 0,
             streak,
             pomodoro: summary?.pomodoro ?? { cycleActiveMs: 0, rewardUntil: 0 },
-            motto: settings.companionMotto,
-            dreamImages: settings.companionDreamImages,
+            motto: await dreamMotto(settings),
+            userMotto: settings.companionMotto,
+            dreamImages: await dreamImages(settings),
             topics,
+            goal: {
+              university: settings.dreamUniversity,
+              exam: settings.dreamExam,
+              score: settings.dreamScore,
+            },
           };
           sendResponse({ ok: true, companion: state });
           break;
         }
         case 'COMPANION_HINT': {
           sendResponse({ ok: true, hint: await companionHint() });
+          break;
+        }
+        case 'SUGGEST_TOPICS': {
+          sendResponse({ ok: true, topics: await suggestTopics() });
           break;
         }
         case 'OPEN_DASHBOARD': {
@@ -388,6 +376,145 @@ async function companionHint(): Promise<string> {
   return FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)];
 }
 
+// ── Dream goal board: auto-curated images + generated motto ────────────────
+
+const DREAM_IMG_CACHE = 'dreamImageCache';
+const DREAM_MOTTO_CACHE = 'dreamMottoCache';
+
+/** Fetch campus/goal images from Wikimedia Commons for the dream university. */
+async function dreamImages(settings: import('../shared/types').Settings): Promise<string[]> {
+  const userImages = settings.companionDreamImages ?? [];
+  const uni = settings.dreamUniversity.trim();
+  if (!uni) return userImages;
+
+  const res = await chrome.storage.local.get(DREAM_IMG_CACHE);
+  const cache = (res[DREAM_IMG_CACHE] as { q: string; urls: string[] } | undefined);
+  if (cache && cache.q === uni.toLowerCase() && cache.urls.length) {
+    return [...cache.urls, ...userImages].slice(0, 10);
+  }
+
+  try {
+    const query = `${uni} campus university`;
+    const api =
+      'https://commons.wikimedia.org/w/api.php?action=query&generator=search' +
+      `&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=8` +
+      '&prop=imageinfo&iiprop=url&iiurlwidth=480&format=json&origin=*';
+    const r = await fetch(api);
+    const data = (await r.json()) as {
+      query?: { pages?: Record<string, { imageinfo?: { thumburl?: string; url?: string }[] }> };
+    };
+    const urls = Object.values(data.query?.pages ?? {})
+      .map((p) => p.imageinfo?.[0]?.thumburl ?? p.imageinfo?.[0]?.url)
+      .filter((u): u is string => !!u && /\.(jpe?g|png)/i.test(u))
+      .slice(0, 6);
+    if (urls.length) {
+      await chrome.storage.local.set({ [DREAM_IMG_CACHE]: { q: uni.toLowerCase(), urls } });
+      return [...urls, ...userImages].slice(0, 10);
+    }
+  } catch {
+    /* offline / API blocked — fall back to user images */
+  }
+  return userImages;
+}
+
+/** One motivational line referencing the user's goal; cached per goal tuple. */
+async function dreamMotto(settings: import('../shared/types').Settings): Promise<string> {
+  const uni = settings.dreamUniversity.trim();
+  const exam = settings.dreamExam.trim();
+  const score = settings.dreamScore.trim();
+  if (!uni && !exam) return settings.companionMotto || '';
+
+  const key = `${uni}|${exam}|${score}`.toLowerCase();
+  const res = await chrome.storage.local.get(DREAM_MOTTO_CACHE);
+  const cache = res[DREAM_MOTTO_CACHE] as { key: string; line: string } | undefined;
+  if (cache && cache.key === key && cache.line) return cache.line;
+
+  const fallback = uni
+    ? `Every problem solved brings you closer to ${uni}${score ? ` — ${score} is within reach` : ''}.`
+    : 'Keep walking — your goal is waiting.';
+
+  try {
+    const prompt = `Write ONE short motivational study line (max 20 words) for a student whose dream goal is: university "${uni || 'their dream university'}", target exam "${exam || 'a standardized test'}", target score "${score || 'their target'}". No markdown, no quotes, just the line.`;
+    const settings2 = settings;
+    const order =
+      settings2.provider === 'auto'
+        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
+        : ([settings2.provider] as const);
+    for (const p of order) {
+      if (p !== 'ollama') {
+        const configured =
+          p === 'gemini'
+            ? settings2.geminiApiKeys.length + (settings2.geminiApiKey ? 1 : 0) > 0
+            : p === 'openai'
+              ? !!settings2.openaiApiKey
+              : !!settings2.anthropicApiKey;
+        if (!configured) continue;
+      }
+      const text = await generateText(p as ConcreteProvider, settings2, prompt, 80);
+      const line = text.trim().replace(/^["']|["']$/g, '');
+      if (line.length > 5) {
+        await chrome.storage.local.set({ [DREAM_MOTTO_CACHE]: { key, line: line.slice(0, 200) } });
+        return line.slice(0, 200);
+      }
+    }
+  } catch {
+    /* offline — use fallback */
+  }
+  await chrome.storage.local.set({ [DREAM_MOTTO_CACHE]: { key, line: fallback } });
+  return fallback;
+}
+
+// ── AI topic suggestions from study history ────────────────────────────────
+
+async function suggestTopics(): Promise<string[]> {
+  const settings = await getSettings();
+  const session = await getSession();
+  const since = startOfDay(Date.now() - 14 * 24 * 60 * 60 * 1000);
+  const slices = await db.slices.where('timestamp').aboveOrEqual(since).toArray();
+  const recent = slices
+    .filter((s) => s.verdict === 'ALLOWED' && s.searchQuery)
+    .slice(-40)
+    .map((s) => s.searchQuery)
+    .filter(Boolean) as string[];
+  const cats = [...new Set(slices.filter((s) => s.verdict === 'ALLOWED').map((s) => s.category))];
+
+  // Offline fallback: learned keywords + recent categories.
+  const fallback = [
+    ...cats.filter((c) => c !== 'Uncategorized').slice(0, 4),
+    ...recent.slice(-8),
+  ].slice(0, 10);
+
+  try {
+    const prompt = `A student studies for standardized tests (SAT, SAAT, GAT, KFUPM, STEP, IELTS, TOEFL). Based on their recent allowed study activity below, suggest up to 8 specific study topics or keywords they should add to their focus list. Reply with JSON only: {"topics": ["..."]}\n\nRecent allowed searches:\n${recent.slice(-20).map((q) => `- ${q}`).join('\n') || '(none)'}\n\nCategories studied: ${cats.join(', ') || '(none)'}\n\nCurrent session topics: ${effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics).join(', ')}`;
+    const order =
+      settings.provider === 'auto'
+        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
+        : ([settings.provider] as const);
+    for (const p of order) {
+      if (p !== 'ollama') {
+        const configured =
+          p === 'gemini'
+            ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
+            : p === 'openai'
+              ? !!settings.openaiApiKey
+              : !!settings.anthropicApiKey;
+        if (!configured) continue;
+      }
+      const text = await generateText(p as ConcreteProvider, settings, prompt, 300);
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) continue;
+      const parsed = JSON.parse(m[0]) as { topics?: unknown };
+      const topics = Array.isArray(parsed.topics)
+        ? parsed.topics.filter((x): x is string => typeof x === 'string').slice(0, 8)
+        : [];
+      if (topics.length) return topics;
+    }
+  } catch {
+    /* fall through */
+  }
+  return fallback;
+}
+
 // ── Popup state ─────────────────────────────────────────────────────────────
 
 async function buildPopupState(tabId?: number): Promise<PopupState> {
@@ -412,7 +539,8 @@ async function buildPopupState(tabId?: number): Promise<PopupState> {
   };
 
   let currentTab: PopupState['currentTab'] = null;
-  if (tabId !== undefined) {
+  // No session → no verdict display anywhere.
+  if (session && tabId !== undefined) {
     const verdict = getLastVerdict(tabId);
     const tracked = getTrackedTab(tabId);
     if (verdict && tracked) {

@@ -79,6 +79,12 @@ function hideScanBadge(): void {
 // ── Classification ──────────────────────────────────────────────────────────
 
 async function evaluateAndMaybeBlock(): Promise<void> {
+  // Zero judging while idle: no session → no classify call, no verdict.
+  if (!sessionActive) {
+    hideOverlay();
+    hideScanBadge();
+    return;
+  }
   const ctx = gatherPageContext();
   // YouTube watch pages: wait for real metadata before classifying (handled
   // by the caller delay — see youtubeReady below).
@@ -105,6 +111,7 @@ async function evaluateAndMaybeBlock(): Promise<void> {
 
 /** Intercepted AI-chatbot prompt → classify it like a search query. */
 async function evaluateChatPrompt(prompt: string): Promise<void> {
+  if (!sessionActive) return;
   const clean = prompt.trim();
   if (clean.length < 3) return;
   const ctx: PageContext = {

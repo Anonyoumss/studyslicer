@@ -5,6 +5,7 @@ import { ShieldAlert, Flame, ArrowLeft, Lock } from 'lucide-react';
 import overlayCss from './overlay.css?inline';
 import { applyTheme, resolveMode } from '../shared/theme';
 import { getSettings } from '../shared/settings';
+import { setUiLanguage, t } from '../shared/i18n';
 import type { Category } from '../shared/types';
 
 const REQUIRED_CHARS = 120;
@@ -67,14 +68,14 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
         </div>
         <h1 className="ss-title">Focus Shield</h1>
         <p className="ss-sub">
-          This page was flagged as <strong>{category}</strong> — off-topic for your active study session.
+          {t('offTopicFor').replace('{category}', category)}
         </p>
         <p className="ss-reason">{reason}</p>
 
         {streak > 0 && (
           <div className="ss-streak">
             <Flame size={16} />
-            <span>{streak}-day study streak</span>
+            <span>{streak}{t('dayStreak')}</span>
           </div>
         )}
 
@@ -86,14 +87,14 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
             onClick={() => window.history.back()}
           >
             <ArrowLeft size={16} />
-            Back to Study
+            {t('backToStudy')}
           </motion.button>
         </div>
 
         <div className="ss-override">
           <div className="ss-override-head">
             <Lock size={14} />
-            <span>Need this page? Type {REQUIRED_CHARS} characters explaining why (no copy/paste):</span>
+            <span>{t('needPage')}</span>
           </div>
           <textarea
             className="ss-textarea"
@@ -110,7 +111,7 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
           />
           <div className="ss-override-foot">
             <span className={remaining > 0 ? 'ss-count' : 'ss-count ss-count-ok'}>
-              {Math.max(0, remaining)} more characters
+              {Math.max(0, remaining)} {t('moreChars')}
             </span>
             <motion.button
               className="ss-btn ss-btn-tonal"
@@ -119,7 +120,7 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
               disabled={!canUnlock}
               onClick={handleUnlock}
             >
-              {unlocking ? 'Unlocking…' : 'Grant 5-min pass'}
+              {unlocking ? t('unlocking') : t('grantPass')}
             </motion.button>
           </div>
           {error && <p className="ss-error">{error}</p>}
@@ -139,6 +140,7 @@ async function mountOverlay(reason: string, category: Category): Promise<void> {
   if (document.getElementById(HOST_ID)) return; // already mounted
 
   const settings = await getSettings();
+  setUiLanguage(settings.language);
   const mode = resolveMode(settings.darkMode);
 
   hostEl = document.createElement('div');
@@ -155,7 +157,13 @@ async function mountOverlay(reason: string, category: Category): Promise<void> {
   mountPoint.style.cssText = 'position:fixed;inset:0;pointer-events:auto;';
   shadow.appendChild(mountPoint);
 
-  applyTheme(hostEl, settings.accent ?? 'navy', mode);
+  applyTheme(hostEl, {
+    theme: settings.theme ?? 'academic',
+    accent: settings.accent ?? 'navy',
+    accentCustom: settings.accentCustom ?? '#1C2B4A',
+    mode,
+  });
+  hostEl.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
 
   let streak = 0;
   try {

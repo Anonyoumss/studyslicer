@@ -59,7 +59,7 @@ export const KEYWORD_RULES: KeywordRule[] = [
 // Hard allow signals — official study resources (EN + AR portals).
 export const STRONG_ALLOW_PATTERNS: { pattern: RegExp; category: Category }[] = [
   { pattern: /collegeboard\.org|sat\.org|khanacademy\.org\/sat|desmos\.com/i, category: 'SAT Math' },
-  { pattern: /qudrat\.com|pencil\.me|ilmguru|greens\.edu\.pk|nust\.edu\.pk|nts\.org\.pk|ets\.org|qiyas\.org|etec\.gov\.sa|noor\.sa|ien\.edu\.sa/i, category: 'GAT Quantitative' },
+  { pattern: /qudrat\.com|pencil\.me|ilmguru|greens\.edu\.pk|nust\.edu\.pk|nts\.org\.pk|ets\.org|qiyas\.org|etec\.gov\.sa|ien\.edu\.sa/i, category: 'GAT Quantitative' },
   { pattern: /kfupm\.edu\.sa|step\.org|britishcouncil|ielts\.org|toefl\.org|ets\.org\/toefl/i, category: 'Uncategorized' },
   { pattern: /wikipedia\.org\/(wiki\/)?(Mathematics|Algebra|Geometry|Probability|Statistics|Grammar|Vocabulary|%D8%A7%D9%84%D9%86%D8%AD%D9%88)/i, category: 'Uncategorized' },
 ];
@@ -110,9 +110,9 @@ export const ALLOW_PRESETS: AllowPreset[] = [
     domains: ['pomofocus.io', 'marinara.timer.pro', 'vclock.jp', 'tomato.timer.rocks'],
   },
   {
-    id: 'calc',
-    label: 'Calculators & graphing',
-    description: 'Desmos, calculator.net, Wolfram|Alpha',
+    id: 'desmos',
+    label: 'Desmos Graphing',
+    description: 'Desmos calculator & graphing calculator',
     domains: ['desmos.com', 'calculator.net', 'web2.0calc.com', 'wolframalpha.com', 'symbolab.com'],
   },
   {
@@ -122,15 +122,28 @@ export const ALLOW_PRESETS: AllowPreset[] = [
     domains: ['merriam-webster.com', 'dict.cc', 'translate.google.com', 'linguee.com', 'cambridge.org', 'almaany.com'],
   },
   {
+    id: 'etec',
+    label: 'ETEC / Qiyas Portal',
+    description: 'etec.gov.sa (Qiyas moved here), ETS, Qudrat',
+    domains: [
+      'etec.gov.sa', 'qiyas.org', 'ets.org',
+      'qudrat.com', 'pencil.me', 'ilmguru.com', 'greens.edu.pk',
+      'nust.edu.pk', 'nts.org.pk',
+    ],
+  },
+  {
+    id: 'khan',
+    label: 'Khan Academy',
+    description: 'Free practice for SAT Math, science and more',
+    domains: ['khanacademy.org'],
+  },
+  {
     id: 'exam',
     label: 'Official exam portals',
-    description: 'College Board, Qudrat/Qiyas, ETEC, KFUPM, ETS',
+    description: 'College Board, KFUPM, STEP, IELTS, TOEFL',
     domains: [
       'collegeboard.org', 'bluebook.collegeboard.com', 'bluebook.collegeboard.org',
-      'qudrat.com', 'pencil.me', 'ilmguru.com', 'greens.edu.pk',
-      'nust.edu.pk', 'nts.org.pk', 'ets.org', 'qiyas.org',
-      'etec.gov.sa', 'noor.sa', 'ien.edu.sa', 'kfupm.edu.sa',
-      'khanacademy.org',
+      'kfupm.edu.sa', 'step.org', 'britishcouncil.org', 'ielts.org', 'toefl.org',
     ],
   },
 ];
@@ -237,7 +250,7 @@ export const TOPIC_SUGGESTIONS = [
 
 // Clickable example domains shown in the custom-domain chip input.
 export const DOMAIN_SUGGESTIONS = [
-  'khanacademy.org', 'desmos.com', 'etec.gov.sa', 'qiyas.org', 'noor.sa',
+  'khanacademy.org', 'desmos.com', 'etec.gov.sa', 'qiyas.org',
 ];
 
 // Reasons offered when ending a locked session.
