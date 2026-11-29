@@ -217,6 +217,7 @@ export interface LlmStatus {
   provider: LlmProvider;
   reachable: boolean | null;
   model?: string;
+  detail?: string; // e.g. "fallback · openai #2" when a later vault entry serves
   lastChecked: number;
   lastError?: string;
 }
@@ -261,6 +262,8 @@ export type Message =
       url?: string;
       title?: string;
     }
+  | { type: 'EXPORT_DATA'; includeKeys: boolean }
+  | { type: 'IMPORT_DATA'; data: unknown }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 

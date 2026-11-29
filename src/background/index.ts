@@ -76,6 +76,35 @@ async function endSession(reason: string): Promise<void> {
   await updateLiveSummary();
 }
 
+/**
+ * Retroactive sweep: evaluate every already-open tab the moment a session
+ * starts so pre-existing distractions (Discord, Reddit, YouTube…) are
+ * blocked immediately instead of waiting for a refresh.
+ */
+async function sweepOpenTabs(): Promise<void> {
+  const tabs = await chrome.tabs.query({});
+  const csFile = chrome.runtime.getManifest().content_scripts?.[0]?.js?.[0];
+  for (const t of tabs) {
+    if (t.id === undefined || !t.url) continue;
+    if (!t.url.startsWith('http://') && !t.url.startsWith('https://')) continue;
+    try {
+      await chrome.tabs.sendMessage(t.id, { type: 'EVAL_PAGE', tabId: t.id });
+    } catch {
+      // Content script not injected yet (or restricted page) — inject it.
+      if (csFile) {
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: t.id },
+            files: [csFile],
+          });
+        } catch {
+          /* restricted page — skip */
+        }
+      }
+    }
+  }
+}
+
 // ── Window focus (engagement gating) ────────────────────────────────────────
 
 chrome.windows.onFocusChanged.addListener((windowId) => {
@@ -251,6 +280,9 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
               topics: msg.mode === 'custom' ? msg.topics : undefined,
             };
             await setSession(session);
+            // Slight delay so content scripts observe the new session state
+            // via storage.onChanged before EVAL_PAGE arrives.
+            setTimeout(() => void sweepOpenTabs(), 400);
           }
           await updateLiveSummary();
           sendResponse({ ok: true });
@@ -387,6 +419,14 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
         case 'GET_STREAK': {
           sendResponse({ ok: true, streak: await computeStreak() });
+          break;
+        }
+        case 'EXPORT_DATA': {
+          sendResponse({ ok: true, data: await exportAllData(msg.includeKeys) });
+          break;
+        }
+        case 'IMPORT_DATA': {
+          sendResponse({ ok: true, result: await importAllData(msg.data) });
           break;
         }
         case 'CLEAR_DATA': {
@@ -671,6 +711,85 @@ async function lookupDates(): Promise<{ deadline: string; dates: { label: string
     /* all entries failed */
   }
   return { deadline: '', dates: [] };
+}
+
+// ── Settings & data backup: JSON export / import ────────────────────────────
+
+/** Fields that hold secrets — blanked unless the user opts in at export. */
+function stripSecrets(s: import('../shared/types').Settings): import('../shared/types').Settings {
+  const c = JSON.parse(JSON.stringify(s)) as import('../shared/types').Settings;
+  c.geminiApiKey = '';
+  c.geminiApiKeys = [];
+  c.openaiApiKey = '';
+  c.anthropicApiKey = '';
+  c.apiEntries = (c.apiEntries ?? []).map((e) => ({
+    ...e,
+    // Ollama "apiKey" holds a local base URL, not a secret — keep it.
+    apiKey: e.provider === 'ollama' ? e.apiKey : '',
+  }));
+  return c;
+}
+
+async function exportAllData(includeKeys: boolean) {
+  const settings = await getSettings();
+  const [learnings, dreamImages, slices, searches] = await Promise.all([
+    db.learnings.toArray(),
+    db.dreamImages.toArray(),
+    db.slices.toArray(),
+    db.searches.toArray(),
+  ]);
+  return {
+    app: 'studyslicer',
+    version: chrome.runtime.getManifest().version,
+    exportedAt: Date.now(),
+    settings: includeKeys ? settings : stripSecrets(settings),
+    learnings,
+    dreamImages,
+    slices,
+    searches,
+  };
+}
+
+async function importAllData(raw: unknown): Promise<{ slices: number; searches: number; learnings: number; dreamImages: number }> {
+  const data = raw as {
+    settings?: Record<string, unknown>;
+    learnings?: Record<string, unknown>[];
+    dreamImages?: Record<string, unknown>[];
+    slices?: Record<string, unknown>[];
+    searches?: Record<string, unknown>[];
+  } | null;
+  if (!data || typeof data !== 'object' || !data.settings) {
+    throw new Error('Not a StudySlicer backup file.');
+  }
+
+  // Settings replace wholesale so removed keys don't linger.
+  await chrome.storage.local.set({ settings: data.settings });
+
+  const stripIds = (rows?: Record<string, unknown>[]) =>
+    (rows ?? []).map((r) => {
+      const { id, ...rest } = r;
+      void id;
+      return rest;
+    });
+
+  const learnings = stripIds(data.learnings);
+  const dreamImages = stripIds(data.dreamImages);
+  const slices = stripIds(data.slices);
+  const searches = stripIds(data.searches);
+
+  await Promise.all([
+    db.learnings.clear().then(() => db.learnings.bulkAdd(learnings as never[])),
+    db.dreamImages.clear().then(() => db.dreamImages.bulkAdd(dreamImages as never[])),
+    db.slices.clear().then(() => db.slices.bulkAdd(slices as never[])),
+    db.searches.clear().then(() => db.searches.bulkAdd(searches as never[])),
+  ]);
+  await updateLiveSummary();
+  return {
+    slices: slices.length,
+    searches: searches.length,
+    learnings: learnings.length,
+    dreamImages: dreamImages.length,
+  };
 }
 
 // ── Popup state ─────────────────────────────────────────────────────────────

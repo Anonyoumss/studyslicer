@@ -1,4 +1,4 @@
-# StudySlicer — Build Report (v0.0.7-alpha)
+# StudySlicer — Build Report (v0.0.8-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
 distraction blocking, honest engagement timing, bilingual EN/AR support, a
@@ -8,10 +8,23 @@ Material 3 Expressive geometry.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.7` — **Alpha phase**. Tagged `v0.0.7-alpha`.
+- **Version:** `0.0.8` — **Alpha phase**. Tagged `v0.0.8-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
   (IndexedDB, schema v2) · Framer Motion · anime.js (landing) · lucide-react ·
   Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0e. v0.0.8-alpha changelog
+
+| Area | v0.0.7-alpha | v0.0.8-alpha |
+|---|---|---|
+| AI health check | First-entry failure could report offline | `probeProvider` walks **every** enabled vault entry, reports first healthy as server with `fallback · provider #N` detail; `5xx` now retryable; status chip shows `provider/model (detail)` |
+| Backup | Storage reset on reload = data loss | **JSON export/import**: settings, presets, topics, learnings, dream profile + cached images, slices/searches; **Include API keys unchecked by default** (secrets stripped) |
+| Open tabs | Only new navigations judged | **Retroactive sweep** on session start: `tabs.query({})` → `EVAL_PAGE` per tab, `chrome.scripting` injection fallback (`scripting` permission added) |
+| YouTube | URL-only classify could block pre-title | `isYouTubeWatchUrl` skips early classify; content waits for `ytd-watch-metadata` title + description first |
+| Prompt gating | AI hosts only | **Universal inspector**: Enter/submit/Send-click on any `textarea`/`input`/`contenteditable` during a session → text classified vs topics (8+ chars, 60s dedupe, shield-aware) |
+| Debate typing | Host pages ate Space/hotkeys | Card + textarea `stopPropagation`/`stopImmediatePropagation` on keydown/keyup/keypress |
 
 ---
 
@@ -286,7 +299,7 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v0.0.7-alpha` pushed → Release workflow builds `studyslicer-v0.0.7-alpha.zip` with CHANGELOG notes |
+| Tag | `v0.0.8-alpha` pushed → Release workflow builds `studyslicer-v0.0.8-alpha.zip` with CHANGELOG notes |
 | Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
 | Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |

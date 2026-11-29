@@ -132,7 +132,7 @@ function markCooldown(entry: ApiEntry): void {
 /** True when the error is a rate-limit / quota / model failure worth failing over for. */
 function isRetryableEntryError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /429|403|404|quota|rate.?limit|resource.?exhausted|not.?found|timeout|network|failed to fetch|fetch/i.test(msg);
+  return /429|40[34]|50[0-9]|quota|rate.?limit|resource.?exhausted|not.?found|timeout|network|failed to fetch|fetch/i.test(msg);
 }
 
 // ── Raw text generation per vault entry ─────────────────────────────────────
@@ -397,14 +397,22 @@ export async function probeEntry(entry: ApiEntry): Promise<{ ok: boolean; model?
 
 export async function probeProvider(
   settings: Settings,
-): Promise<{ ok: boolean; provider?: ConcreteProvider; model?: string; error?: string }> {
+): Promise<{ ok: boolean; provider?: ConcreteProvider; model?: string; detail?: string; error?: string }> {
   const entries = entriesFor(settings);
   if (!entries.length) return { ok: false, error: 'no API key configured' };
   const errors: string[] = [];
-  for (const entry of entries) {
+  // Probe EVERY enabled entry in order — the first healthy one wins and is
+  // reported as the serving provider (later entries = automatic fallbacks).
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
     const probe = await probeEntry(entry);
     if (probe.ok) {
-      return { ok: true, provider: concreteOf(entry.provider), model: probe.model };
+      return {
+        ok: true,
+        provider: concreteOf(entry.provider),
+        model: probe.model,
+        detail: i === 0 ? undefined : `fallback · ${entry.provider} #${i + 1}`,
+      };
     }
     errors.push(`${entry.provider}: ${probe.error}`);
   }
@@ -427,12 +435,13 @@ export async function judgeWithLlm(
 
 export function statusFromProbe(
   prev: LlmStatus,
-  probe: { ok: boolean; provider?: string; model?: string; error?: string },
+  probe: { ok: boolean; provider?: string; model?: string; detail?: string; error?: string },
 ): LlmStatus {
   return {
     provider: (probe.provider as LlmStatus['provider']) ?? prev.provider,
     reachable: probe.ok,
     model: probe.model ?? prev.model,
+    detail: probe.ok ? probe.detail : undefined,
     lastChecked: Date.now(),
     lastError: probe.ok ? undefined : probe.error,
   };

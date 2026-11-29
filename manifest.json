@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "StudySlicer",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "Context-aware AI distraction blocker and honest engagement timer for standardized tests — SAT, SAAT, GAT, KFUPM, STEP, IELTS, TOEFL — English & Arabic.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["tabs", "webNavigation", "storage", "idle", "alarms"],
+  "permissions": ["tabs", "webNavigation", "storage", "idle", "alarms", "scripting"],
   "host_permissions": ["<all_urls>"],
   "action": {
     "default_popup": "src/popup/popup.html",

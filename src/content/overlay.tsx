@@ -96,6 +96,18 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
         initial={{ scale: 0.92, y: 24 }}
         animate={{ scale: 1, y: 0 }}
         transition={SPRING_SLOW}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+        }}
+        onKeyUp={(e) => {
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+        }}
+        onKeyPress={(e) => {
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+        }}
       >
         <div className="ss-icon-wrap">
           <ShieldAlert size={40} strokeWidth={1.75} />
@@ -143,6 +155,18 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
             onDragOver={blockEditingKeys}
             placeholder={t('debateHint')}
             disabled={!!busy || aiOffline}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              e.nativeEvent.stopImmediatePropagation();
+            }}
+            onKeyUp={(e) => {
+              e.stopPropagation();
+              e.nativeEvent.stopImmediatePropagation();
+            }}
+            onKeyPress={(e) => {
+              e.stopPropagation();
+              e.nativeEvent.stopImmediatePropagation();
+            }}
           />
           <div className="ss-override-foot">
             <span className={sentence.trim().length >= MIN_DEBATE_CHARS ? 'ss-count ss-count-ok' : 'ss-count'}>

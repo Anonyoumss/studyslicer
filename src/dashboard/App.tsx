@@ -120,7 +120,7 @@ const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
 ];
 
 const END_REASON_MIN = 80;
-const APP_VERSION = '0.0.7';
+const APP_VERSION = '0.0.8';
 
 function daysUntil(iso: string): number | null {
   if (!iso) return null;
@@ -191,6 +191,8 @@ export default function App() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [newTestName, setNewTestName] = useState('');
   const [newTestCustom, setNewTestCustom] = useState('');
+  const [exportKeys, setExportKeys] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -288,6 +290,43 @@ export default function App() {
     if (r.ok && r.status) setLlmStatus(r.status);
     setTesting(false);
   }, []);
+
+  const exportData = useCallback(async () => {
+    const r = (await chrome.runtime.sendMessage({
+      type: 'EXPORT_DATA',
+      includeKeys: exportKeys,
+    })) as { ok: boolean; data?: unknown };
+    if (!r.ok || !r.data) return;
+    const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `studyslicer-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [exportKeys]);
+
+  const importData = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const r = (await chrome.runtime.sendMessage({ type: 'IMPORT_DATA', data })) as {
+        ok: boolean;
+        result?: { slices: number; searches: number; learnings: number; dreamImages: number };
+        error?: string;
+      };
+      if (r.ok) {
+        alert(`${t('importDone')} — ${r.result?.slices ?? 0} slices, ${r.result?.searches ?? 0} searches, ${r.result?.learnings ?? 0} learnings.`);
+        await load();
+      } else {
+        alert(r.error ?? t('importFailed'));
+      }
+    } catch {
+      alert(t('importFailed'));
+    }
+  }, [load]);
 
   const clearData = useCallback(async () => {
     if (!confirm('Delete all slices, searches, verdict cache and learnings?')) return;
@@ -509,7 +548,11 @@ export default function App() {
               }`}
             >
               {llmStatus.reachable === true ? <Wifi size={13} /> : llmStatus.reachable === false ? <WifiOff size={13} /> : <RefreshCw size={13} />}
-              {llmStatus.reachable === true ? `AI · ${llmStatus.provider}` : llmStatus.reachable === false ? 'AI offline' : 'AI …'}
+              {llmStatus.reachable === true
+                ? `AI · ${llmStatus.provider}${llmStatus.model ? `/${llmStatus.model}` : ''}${llmStatus.detail ? ` (${llmStatus.detail})` : ''}`
+                : llmStatus.reachable === false
+                  ? 'AI offline'
+                  : 'AI …'}
             </span>
           )}
         </div>
@@ -521,11 +564,11 @@ export default function App() {
             <div style={{ flex: 1 }}>
               <h3 style={{ margin: '0 0 8px' }}>{t('whatsNew')}</h3>
               <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13, color: 'var(--text-muted)' }}>
-                <li>Faster blocking: early classify on navigation commit, "Verifying study topic…" veil, 3.5s LLM budget</li>
-                <li>AI chat new-chat screens (Claude, ChatGPT, Gemini) never block before you type</li>
-                <li>120-char pass replaced by an AI gatekeeper debate + one-time 2-minute emergency pass</li>
-                <li>Study companion hardened &amp; smarter: Explain / Quiz / Progress actions on every page</li>
-                <li>Unified API key vault with sequential failover &amp; strict offline blocker</li>
+                <li>JSON backup: export/import settings, logs &amp; learnings (API keys opt-in only)</li>
+                <li>Session start sweeps all open tabs — pre-existing distractions block instantly</li>
+                <li>YouTube waits for the real video title before judging; universal input-box prompt inspector on every site</li>
+                <li>AI status now shows the healthy vault entry (e.g. fallback · openai #2)</li>
+                <li>Space/typing fixed inside the Focus Shield debate box</li>
               </ul>
             </div>
             <button className="btn btn-tonal" style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={dismissWhatsNew}>
@@ -869,6 +912,37 @@ export default function App() {
                 <XCircle size={12} style={{ verticalAlign: -1 }} /> {llmStatus.lastError}
               </p>
             )}
+          </section>
+
+          {/* Data backup */}
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>{t('exportData')}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportKeys}
+                  onChange={(e) => setExportKeys(e.target.checked)}
+                />
+                {t('includeKeys')}
+              </label>
+              <button className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={() => void exportData()}>
+                <Download size={13} /> {t('exportData')}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={(e) => void importData(e)}
+              />
+              <button className="btn btn-tonal" style={{ padding: '7px 14px', fontSize: 12 }} onClick={() => importRef.current?.click()}>
+                <RefreshCw size={13} /> {t('importData')}
+              </button>
+            </div>
+            <p className="muted" style={{ fontSize: 11, margin: '8px 0 0' }}>
+              Exports settings, topics, learnings, dream images and study logs. API keys are excluded unless you opt in — keep backups private either way.
+            </p>
           </section>
 
           {/* Study configuration */}

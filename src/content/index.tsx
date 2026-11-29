@@ -237,32 +237,54 @@ function extractChatPrompt(): string {
 }
 
 let chatPromptTimer: ReturnType<typeof setTimeout> | undefined;
-function onPossiblePromptSubmit(): void {
+let lastPromptText = '';
+let lastPromptAt = 0;
+
+function isEditableTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return !!el?.matches?.('textarea, [contenteditable="true"], input[type="text"], input[type="search"], input:not([type])');
+}
+
+function onPossiblePromptSubmit(explicitText?: string): void {
+  if (!sessionActive || isOverlayMounted()) return;
   clearTimeout(chatPromptTimer);
   chatPromptTimer = setTimeout(() => {
-    const prompt = extractChatPrompt();
-    if (prompt) void evaluateChatPrompt(prompt);
+    const prompt = (explicitText ?? extractChatPrompt()).trim();
+    if (prompt.length < 8) return;
+    // Dedupe: same submitted text within 60s is not re-judged.
+    if (prompt === lastPromptText && Date.now() - lastPromptAt < 60_000) return;
+    lastPromptText = prompt;
+    lastPromptAt = Date.now();
+    void evaluateChatPrompt(prompt);
   }, 400);
 }
 
-function attachChatObservers(): void {
-  if (!isAiChatHost()) return;
-
-  // Enter key in editable fields.
+/**
+ * Universal input-box inspector — attached on EVERY site. Any Enter-submit,
+ * form submit, or Send-button click inside a text input during an active
+ * session gets its text classified against the session topics.
+ */
+function attachUniversalPromptGuards(): void {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        const t = e.target as HTMLElement;
-        if (t.matches('textarea, [contenteditable="true"], input[type="text"]')) {
-          onPossiblePromptSubmit();
-        }
+      if (e.key === 'Enter' && !e.shiftKey && isEditableTarget(e.target)) {
+        onPossiblePromptSubmit();
       }
     },
     true,
   );
 
-  // Send-button clicks (broad heuristic selectors).
+  document.addEventListener(
+    'submit',
+    (e) => {
+      const t = e.target as HTMLElement;
+      const editable = t.querySelector?.('textarea, [contenteditable="true"], input[type="text"], input[type="search"]') as HTMLElement | null;
+      if (editable) onPossiblePromptSubmit();
+    },
+    true,
+  );
+
   document.addEventListener(
     'click',
     (e) => {
@@ -270,12 +292,16 @@ function attachChatObservers(): void {
       const btn = el.closest?.('button, [role="button"]');
       if (!btn) return;
       const label = `${btn.getAttribute('aria-label') ?? ''} ${btn.className ?? ''} ${btn.textContent ?? ''}`;
-      if (/send|submit/i.test(label)) onPossiblePromptSubmit();
+      if (/send|submit|search/i.test(label)) onPossiblePromptSubmit();
     },
     true,
   );
+}
 
-  // MutationObserver on chat title changes → re-evaluate page context.
+/** AI-chat-host extras: re-evaluate when the conversation title changes. */
+function attachChatObservers(): void {
+  if (!isAiChatHost() || !document.head) return;
+
   let titleTimer: ReturnType<typeof setTimeout> | undefined;
   const obs = new MutationObserver(() => {
     clearTimeout(titleTimer);
@@ -372,6 +398,7 @@ if (document.readyState === 'loading') {
   void initialEval();
 }
 
+attachUniversalPromptGuards();
 attachChatObservers();
 attachActivityListeners();
 

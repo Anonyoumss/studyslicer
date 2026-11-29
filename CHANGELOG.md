@@ -2,6 +2,18 @@
 
 All notable changes to StudySlicer. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are `0.x` while in alpha.
 
+## [0.0.8-alpha] — 2026-11-29
+
+### Fixed
+- **"AI offline" with mixed vault keys**: `probeProvider` now walks every enabled entry and reports the first healthy one as the serving provider, with a `fallback · provider #N` detail when a later entry takes over; `5xx` errors now count as retryable for cooldown/failover.
+- **YouTube premature blocking**: `enrichAndClassify` skips URL-only classification on `youtube.com/watch`, `youtu.be`, `/shorts/`, `/live` — the content script waits for real video metadata before `CLASSIFY`.
+- **Space key eaten by host pages**: Focus Shield card + debate textarea stop key event propagation (`stopImmediatePropagation`) so YouTube etc. can't hijack typing.
+
+### Added
+- **JSON backup**: Dashboard → Settings → Export/Import Data. Exports settings, popup presets, custom topics, learned keywords, dream profile + cached campus images, and study logs/searches. **"Include API keys" is unchecked by default** — secrets are stripped from exports unless explicitly opted in.
+- **Retroactive tab sweep**: starting a session queries every open tab, injects the content script where missing (`scripting` permission), and fires `EVAL_PAGE` so already-open distractions block immediately.
+- **Universal input-box inspector**: on every site during a session, Enter-submit / form submit / Send-click inside `textarea`, `input[type=text|search]`, or `[contenteditable]` gets the submitted text classified against session topics (8+ chars, 60s dedupe, ignored while the shield is up).
+
 ## [0.0.7-alpha] — 2026-11-29
 
 ### Fixed

@@ -1,6 +1,6 @@
 import { db, startOfDay } from '../shared/db';
 import { classify } from '../shared/classifier';
-import { extractSearchQuery } from '../shared/knowledge';
+import { extractSearchQuery, isYouTubeWatchUrl } from '../shared/knowledge';
 import {
   getLlmStatus,
   getPomodoro,
@@ -261,6 +261,10 @@ async function enrichAndClassify(
   tab: TrackedTab,
   ctx: PageContext,
 ): Promise<void> {
+  // YouTube watch pages must wait for real video metadata — the content
+  // script's EVAL_PAGE path handles the title wait, so skip the URL-only
+  // early classify here entirely (prevents premature blocking).
+  if (isYouTubeWatchUrl(ctx.url)) return;
   try {
     const response = (await chrome.tabs.sendMessage(tabId, {
       type: 'GET_PAGE_CONTEXT',

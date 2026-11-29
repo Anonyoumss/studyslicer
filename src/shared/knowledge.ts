@@ -81,6 +81,19 @@ export const DISTRACTION_DOMAINS = [
   ...SOCIAL_DISTRACTION_DOMAINS,
 ];
 
+/** True for YouTube watch/video URLs — these need title-metadata waiting. */
+export function isYouTubeWatchUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\./, '');
+    if (h === 'youtu.be') return true;
+    if (!h.endsWith('youtube.com')) return false;
+    return u.pathname === '/watch' || u.pathname.startsWith('/shorts/') || u.pathname === '/live';
+  } catch {
+    return false;
+  }
+}
+
 // AI chatbot hosts — prompts are intercepted and classified on submit.
 export const AI_CHAT_HOSTS = [
   'gemini.google.com',

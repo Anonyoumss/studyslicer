@@ -164,7 +164,12 @@ const STRINGS: Dict = {
   companionExplain: { en: 'Explain', ar: 'اشرح' },
   companionQuiz: { en: 'Quiz', ar: 'اختبرني' },
   companionProgress: { en: 'Progress', ar: 'تقدمي' },
-  whatsNew: { en: "What's new in v0.0.7-alpha", ar: 'ما الجديد في v0.0.7-alpha' },
+  exportData: { en: 'Export data (JSON)', ar: 'تصدير البيانات (JSON)' },
+  importData: { en: 'Import data (JSON)', ar: 'استيراد البيانات (JSON)' },
+  includeKeys: { en: 'Include API keys', ar: 'تضمين مفاتيح API' },
+  importDone: { en: 'Backup restored', ar: 'تمت استعادة النسخة' },
+  importFailed: { en: 'Import failed — not a valid StudySlicer backup.', ar: 'فشل الاستيراد — ملف نسخة غير صالح.' },
+  whatsNew: { en: "What's new in v0.0.8-alpha", ar: 'ما الجديد في v0.0.8-alpha' },
 };
 
 export function t(key: keyof typeof STRINGS | string): string {
