@@ -169,7 +169,7 @@ const STRINGS: Dict = {
   includeKeys: { en: 'Include API keys', ar: 'تضمين مفاتيح API' },
   importDone: { en: 'Backup restored', ar: 'تمت استعادة النسخة' },
   importFailed: { en: 'Import failed — not a valid StudySlicer backup.', ar: 'فشل الاستيراد — ملف نسخة غير صالح.' },
-  whatsNew: { en: "What's new in v0.0.8-alpha", ar: 'ما الجديد في v0.0.8-alpha' },
+  whatsNew: { en: "What's new in v0.0.9-alpha", ar: 'ما الجديد في v0.0.9-alpha' },
 };
 
 export function t(key: keyof typeof STRINGS | string): string {

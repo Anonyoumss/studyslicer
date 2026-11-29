@@ -120,7 +120,7 @@ const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
 ];
 
 const END_REASON_MIN = 80;
-const APP_VERSION = '0.0.8';
+const APP_VERSION = '0.0.9';
 
 function daysUntil(iso: string): number | null {
   if (!iso) return null;
@@ -564,11 +564,10 @@ export default function App() {
             <div style={{ flex: 1 }}>
               <h3 style={{ margin: '0 0 8px' }}>{t('whatsNew')}</h3>
               <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13, color: 'var(--text-muted)' }}>
-                <li>JSON backup: export/import settings, logs &amp; learnings (API keys opt-in only)</li>
-                <li>Session start sweeps all open tabs — pre-existing distractions block instantly</li>
-                <li>YouTube waits for the real video title before judging; universal input-box prompt inspector on every site</li>
-                <li>AI status now shows the healthy vault entry (e.g. fallback · openai #2)</li>
-                <li>Space/typing fixed inside the Focus Shield debate box</li>
+                <li>Arabic study keywords now actually match — SAAT/GAT/تحصيلي pages &amp; videos no longer false-block</li>
+                <li>Analytics logs every visit, including short and blocked ones</li>
+                <li>Companion hints show readable text (raw JSON fixed) + faster dream-photo loading</li>
+                <li>Privacy/Terms links fixed; YouTube always judged by the AI, never pre-blocked</li>
               </ul>
             </div>
             <button className="btn btn-tonal" style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={dismissWhatsNew}>
@@ -1408,9 +1407,9 @@ export default function App() {
           </section>
 
           <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
-            <a href="privacy.html" target="_blank" rel="noreferrer">{t('privacyPolicy')}</a>
+            <a href={chrome.runtime.getURL('privacy.html')} target="_blank" rel="noreferrer">{t('privacyPolicy')}</a>
             {' · '}
-            <a href="terms.html" target="_blank" rel="noreferrer">{t('termsOfService')}</a>
+            <a href={chrome.runtime.getURL('terms.html')} target="_blank" rel="noreferrer">{t('termsOfService')}</a>
           </p>
         </motion.div>
       )}

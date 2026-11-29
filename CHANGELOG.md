@@ -2,6 +2,17 @@
 
 All notable changes to StudySlicer. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are `0.x` while in alpha.
 
+## [0.0.9-alpha] — 2026-11-29
+
+### Fixed
+- **Arabic study pages always blocked**: JS `\b` treats Arabic letters as non-word characters, so every Arabic keyword inside `\b(...)\b` patterns (`تحصيلي`, `القدرات`, `قياس`, …) could never match — Arabic YouTube videos and pages scored zero and hit the distraction-domain hard-block before the AI judge ran. All `KEYWORD_RULES` now use lookaround boundaries that treat Arabic script as word characters. Verified: `تأسيس رياضيات يلو تحصيلي 26` → instant `ALLOWED` (SAAT), gaming videos still defer to the judge.
+- **Offline matcher missed definite-article forms**: topics like `التحصيلي` now also match pages writing `تحصيلي` (and normalization folds alef/ya/taa-marbuta variants).
+- **YouTube watch pages bypass the distraction hard-block**: `classifyHeuristic` accepts a `deferToJudge` flag — YouTube URLs always escalate to the LLM/offline matcher instead of being pre-blocked; strong study keywords still allow instantly.
+- **Analytics missing short visits**: `closeSlice` now attributes the unticked tail (≤2 tick intervals) and persists `BLOCKED` visits — previously any visit under ~30s vanished from the log.
+- **Companion showed raw JSON**: models returning `{"study_hint": "…"}` / `{"motivation": "…"}` now unwrap to the readable string for hints, smart actions, and the dream motto.
+- **Companion state stalls**: failed Wikimedia Commons fetches are negative-cached for 15min so `GET_COMPANION_STATE` doesn't refetch on every poll.
+- **Privacy/Terms links 404**: dashboard footer now uses `chrome.runtime.getURL()` — the pages live at the extension root, not next to `dashboard.html`.
+
 ## [0.0.8-alpha] — 2026-11-29
 
 ### Fixed

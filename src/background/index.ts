@@ -459,13 +459,37 @@ const FALLBACK_HINTS = [
   'Take three slow breaths, then answer: what is the single most important idea here?',
 ];
 
+/** Models sometimes wrap answers in JSON ({"study_hint": "..."}) — extract the
+ *  human-readable string instead of displaying raw JSON in the UI. */
+function unwrapAiText(raw: string): string {
+  const t = raw.trim();
+  if (!t.startsWith('{')) return t.replace(/^["']|["']$/g, '');
+  try {
+    const obj = JSON.parse(t) as Record<string, unknown>;
+    const preferred = [
+      'hint', 'study_hint', 'motivation', 'motto', 'line', 'message',
+      'answer', 'question', 'explanation', 'text', 'content',
+    ];
+    for (const k of preferred) {
+      const v = obj[k];
+      if (typeof v === 'string' && v.trim().length > 3) return v.trim();
+    }
+    for (const v of Object.values(obj)) {
+      if (typeof v === 'string' && v.trim().length > 3) return v.trim();
+    }
+  } catch {
+    /* not JSON after all */
+  }
+  return t.replace(/^["']|["']$/g, '');
+}
+
 async function companionHint(): Promise<string> {
   const [settings, session] = await Promise.all([getSettings(), getSession()]);
   const topics = effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics);
   const prompt = `Give ONE short, practical study hint (max 25 words) to help a student studying: ${topics.slice(0, 6).join(', ') || 'standardized tests'}. No markdown, no preamble — just the hint.`;
   try {
     const { text } = await generateSmart(settings, prompt, 120);
-    const hint = text.trim().replace(/^["']|["']$/g, '');
+    const hint = unwrapAiText(text);
     if (hint.length > 5) return hint.slice(0, 300);
   } catch {
     /* fall through to canned hint */
@@ -512,7 +536,7 @@ async function companionAction(
 
   try {
     const { text } = await generateSmart(settings, prompt, msg.action === 'quiz' ? 220 : 160);
-    const out = text.trim();
+    const out = unwrapAiText(text);
     if (out.length > 10) return out.slice(0, 600);
   } catch {
     /* offline — canned fallback */
@@ -575,6 +599,13 @@ async function dreamImages(settings: import('../shared/types').Settings): Promis
     return [...cached.map((r) => r.dataUrl), ...userImages].slice(0, 10);
   }
 
+  // Negative cache: if Commons recently yielded nothing, don't refetch on
+  // every companion-state poll (it would stall the whole response for seconds).
+  const missKey = `dreamImagesMiss:${key}`;
+  const missRaw = await chrome.storage.local.get(missKey);
+  const missAt = (missRaw[missKey] as number | undefined) ?? 0;
+  if (Date.now() - missAt < 15 * 60 * 1000) return userImages;
+
   const queries = [
     `${uni} campus university`,
     `${uni} university campus`,
@@ -601,7 +632,11 @@ async function dreamImages(settings: import('../shared/types').Settings): Promis
     }
     if (dataUrls.length >= 6) break;
   }
-  if (dataUrls.length) return [...dataUrls, ...userImages].slice(0, 10);
+  if (dataUrls.length) {
+    await chrome.storage.local.remove(missKey);
+    return [...dataUrls, ...userImages].slice(0, 10);
+  }
+  await chrome.storage.local.set({ [missKey]: Date.now() });
   return userImages;
 }
 
@@ -628,7 +663,7 @@ async function dreamMotto(settings: import('../shared/types').Settings): Promise
   try {
     const prompt = `Write ONE short motivational study line (max 20 words) for a student whose dream goal is: university "${uni || 'their dream university'}", required tests "${testSummary || 'standardized tests'}"${score ? `, overall target "${score}"` : ''}. No markdown, no quotes, just the line.`;
     const { text } = await generateSmart(settings, prompt, 80);
-    const line = text.trim().replace(/^["']|["']$/g, '');
+    const line = unwrapAiText(text);
     if (line.length > 5) {
       await chrome.storage.local.set({ [DREAM_MOTTO_CACHE]: { key, line: line.slice(0, 200) } });
       return line.slice(0, 200);

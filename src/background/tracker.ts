@@ -91,7 +91,18 @@ async function persistSlice(tab: TrackedTab): Promise<void> {
 }
 
 async function closeSlice(tab: TrackedTab): Promise<void> {
-  if (tab.accumulatedMs <= 0 && tab.sliceId === undefined) return;
+  const now = Date.now();
+  // Attribute the unticked tail (up to two tick intervals) so short visits
+  // that never survived a 30 s tick still land in analytics.
+  if (
+    tab.verdict?.verdict === 'ALLOWED' &&
+    (tab.accumulatedMs > 0 || tab.sliceId !== undefined)
+  ) {
+    tab.accumulatedMs += Math.min(now - tab.lastTick, TICK_MS * 2);
+  }
+  // Blocked visits are audit-worthy even with zero study seconds.
+  const blocked = tab.verdict?.verdict === 'BLOCKED';
+  if (tab.accumulatedMs <= 0 && tab.sliceId === undefined && !blocked) return;
   await persistSlice(tab);
 }
 

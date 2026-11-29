@@ -1,4 +1,4 @@
-# StudySlicer — Build Report (v0.0.8-alpha)
+# StudySlicer — Build Report (v0.0.9-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
 distraction blocking, honest engagement timing, bilingual EN/AR support, a
@@ -8,12 +8,24 @@ Material 3 Expressive geometry.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.8` — **Alpha phase**. Tagged `v0.0.8-alpha`.
+- **Version:** `0.0.9` — **Alpha phase**. Tagged `v0.0.9-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
   (IndexedDB, schema v2) · Framer Motion · anime.js (landing) · lucide-react ·
   Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
 
 ---
+
+## 0e. v0.0.9-alpha changelog
+
+| Area | v0.0.8-alpha | v0.0.9-alpha |
+|---|---|---|
+| Arabic keywords | `\b` never matches Arabic script → all Arabic study pages scored 0 → distraction hard-block | `arBounded()` rewrites `\b` to lookarounds covering Arabic ranges; verified `تأسيس رياضيات يلو تحصيلي 26` → `ALLOWED`/SAAT, gaming titles still defer to judge |
+| Offline matcher | `التحصيلي` topic missed `تحصيلي` text | Definite-article variants + alef/ya/taa-marbuta folding in `normalizeSearchText` |
+| YouTube heuristic | Distraction-domain rule could pre-block watch pages | `deferToJudge` flag — YouTube always escalates to LLM/offline matcher |
+| Analytics | Visits <30s never logged; blocked visits dropped | `closeSlice` attributes unticked tail (≤2 ticks) and persists `BLOCKED` rows |
+| Companion text | Raw `{"study_hint": …}` JSON shown | `unwrapAiText` extracts readable strings for hints/actions/motto |
+| Companion state | Failed Commons fetch refetched every poll | 15min negative cache per university |
+| Legal links | `privacy.html`/`terms.html` relative → 404 | `chrome.runtime.getURL()` absolute paths |
 
 ## 0e. v0.0.8-alpha changelog
 

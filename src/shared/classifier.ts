@@ -9,6 +9,7 @@ import {
   DISTRACTION_DOMAINS,
   effectiveAllowedDomains,
   effectiveSessionTopics,
+  isYouTubeWatchUrl,
   SOCIAL_DISTRACTION_DOMAINS,
 } from './knowledge';
 import { classifyHeuristic, matchOfflineTopics } from './heuristics';
@@ -122,12 +123,17 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
           weight: 4,
         }))
       : [];
+  // YouTube watch pages always escalate to the LLM/offline matcher — the
+  // Tier-1 distraction-domain hard-block would otherwise kill Arabic-titled
+  // study videos before the judge ever sees them.
+  const isYtWatch = isYouTubeWatchUrl(ctx.url);
   const heur = classifyHeuristic(
     ctx,
     [...learned, ...topicBoosts],
     allowedDomains,
     sessionActive ? settings.strictness : 'lenient',
     sessionActive,
+    isYtWatch,
   );
   if (heur.result) {
     await cacheResult(ctx, heur.result);

@@ -11,11 +11,14 @@ export interface HeuristicOutcome {
   matchedKeywords: string[];
 }
 
-/** Lowercase + strip Arabic diacritics/tatweel for offline keyword matching. */
+/** Lowercase + strip Arabic diacritics/tatweel + fold alef/ya variants. */
 export function normalizeSearchText(s: string): string {
   return s
     .toLowerCase()
     .replace(/[ً-ْٰـ]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -23,11 +26,19 @@ export function normalizeSearchText(s: string): string {
 function keywordHits(haystack: string, keyword: string): boolean {
   const kw = normalizeSearchText(keyword);
   if (kw.length < 2) return false;
-  // Short latin tokens need word boundaries so "SAT" doesn't match "Saturday".
-  if (/^[a-z0-9]+$/.test(kw) && kw.length <= 4) {
-    return new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(haystack);
+  // Definite-article variants: topics like "التحصيلي" must match pages that
+  // write "تحصيلي" (and vice versa is already covered by substring match).
+  const variants = [kw];
+  if (/^[\u0600-\u06FF]/.test(kw) && kw.startsWith('ال') && kw.length > 4) {
+    variants.push(kw.slice(2));
   }
-  return haystack.includes(kw);
+  return variants.some((v) => {
+    // Short latin tokens need word boundaries so "SAT" doesn't match "Saturday".
+    if (/^[a-z0-9]+$/.test(v) && v.length <= 4) {
+      return new RegExp(`\\b${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(haystack);
+    }
+    return haystack.includes(v);
+  });
 }
 
 /**
@@ -74,6 +85,7 @@ export function classifyHeuristic(
   allowedDomains: string[],
   strictness: Strictness,
   sessionActive = false,
+  deferToJudge = false,
 ): HeuristicOutcome {
   const domain = domainOf(ctx.url);
   const haystack = `${ctx.title} ${ctx.query ?? ''} ${ctx.snippet} ${domain}`;
@@ -147,7 +159,7 @@ export function classifyHeuristic(
     };
   }
 
-  if (total === 0 && isDistractionDomain && !isSearchPage && strictness !== 'lenient') {
+  if (total === 0 && isDistractionDomain && !isSearchPage && strictness !== 'lenient' && !deferToJudge) {
     return {
       result: {
         verdict: 'BLOCKED',
@@ -166,7 +178,7 @@ export function classifyHeuristic(
 
   // 5. Uncertain — let the LLM decide. Under strict mode with a distraction
   // domain and weak signal, pre-emptively block.
-  if (strictness === 'strict' && isDistractionDomain && total < 2) {
+  if (strictness === 'strict' && isDistractionDomain && total < 2 && !deferToJudge) {
     return {
       result: {
         verdict: 'BLOCKED',

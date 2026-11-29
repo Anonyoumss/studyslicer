@@ -43,17 +43,29 @@ const TOEFL = /\b(toefl|toefl ibt|toefl prep|toefl writing|toefl speaking|toefl 
 const AR_TRACK =
   /\b(نحو|صرف|بلاغة|عروض|أدب|ادب|نصوص|قراءة|تطبيقات لغوية|لغة عربية|النحو|البلاغة|الأدب|النصوص|عربي ثانوي|ثانوية عامة|التحصيلي|بنك الأسئلة|بنك اسئلة)\b/u;
 
+// ── Arabic-aware boundaries ────────────────────────────────────────────────
+// JS \b treats Arabic letters as non-word chars, so \b(...تحصيلي...)\b can
+// NEVER match Arabic text. Rewrite \b( → (?![\w؀-ۿ]) lookbehind and )\b →
+// lookahead so boundaries work for both Latin and Arabic script.
+const AR_CHAR = '\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF';
+function arBounded(re: RegExp): RegExp {
+  const src = re.source
+    .replace(/\\b\(/g, `(?<![\\w${AR_CHAR}])(`)
+    .replace(/\)\\b/g, `)(?![\\w${AR_CHAR}])`);
+  return new RegExp(src, re.flags.includes('i') ? re.flags : re.flags + 'i');
+}
+
 export const KEYWORD_RULES: KeywordRule[] = [
-  { pattern: SAT_MATH, category: 'SAT Math', weight: 2 },
-  { pattern: SAT_RW, category: 'SAT Reading/Writing', weight: 2 },
-  { pattern: SAAT, category: 'SAAT', weight: 2 },
-  { pattern: GAT_QUANT, category: 'GAT Quantitative', weight: 2 },
-  { pattern: GAT_VERBAL, category: 'GAT Verbal', weight: 2 },
-  { pattern: KFUPM, category: 'KFUPM', weight: 2 },
-  { pattern: STEP, category: 'STEP', weight: 2 },
-  { pattern: IELTS, category: 'IELTS', weight: 2 },
-  { pattern: TOEFL, category: 'TOEFL', weight: 2 },
-  { pattern: AR_TRACK, category: 'GAT Verbal', weight: 2 },
+  { pattern: arBounded(SAT_MATH), category: 'SAT Math', weight: 2 },
+  { pattern: arBounded(SAT_RW), category: 'SAT Reading/Writing', weight: 2 },
+  { pattern: arBounded(SAAT), category: 'SAAT', weight: 2 },
+  { pattern: arBounded(GAT_QUANT), category: 'GAT Quantitative', weight: 2 },
+  { pattern: arBounded(GAT_VERBAL), category: 'GAT Verbal', weight: 2 },
+  { pattern: arBounded(KFUPM), category: 'KFUPM', weight: 2 },
+  { pattern: arBounded(STEP), category: 'STEP', weight: 2 },
+  { pattern: arBounded(IELTS), category: 'IELTS', weight: 2 },
+  { pattern: arBounded(TOEFL), category: 'TOEFL', weight: 2 },
+  { pattern: arBounded(AR_TRACK), category: 'GAT Verbal', weight: 2 },
 ];
 
 // Hard allow signals — official study resources (EN + AR portals).
