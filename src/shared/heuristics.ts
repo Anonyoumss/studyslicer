@@ -11,6 +11,43 @@ export interface HeuristicOutcome {
   matchedKeywords: string[];
 }
 
+/** Lowercase + strip Arabic diacritics/tatweel for offline keyword matching. */
+export function normalizeSearchText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[ً-ْٰـ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function keywordHits(haystack: string, keyword: string): boolean {
+  const kw = normalizeSearchText(keyword);
+  if (kw.length < 2) return false;
+  // Short latin tokens need word boundaries so "SAT" doesn't match "Saturday".
+  if (/^[a-z0-9]+$/.test(kw) && kw.length <= 4) {
+    return new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(haystack);
+  }
+  return haystack.includes(kw);
+}
+
+/**
+ * Offline topic matcher — runs when the AI is unreachable during an active
+ * session. Returns the matched keyword/phrase, or null when nothing matches.
+ */
+export function matchOfflineTopics(
+  ctx: PageContext,
+  topics: string[],
+  customAllowedKeywords: string[],
+): string | null {
+  const haystack = normalizeSearchText(
+    `${ctx.title} ${ctx.url} ${ctx.query ?? ''} ${ctx.snippet}`,
+  );
+  for (const kw of [...topics, ...customAllowedKeywords]) {
+    if (keywordHits(haystack, kw)) return kw;
+  }
+  return null;
+}
+
 function scoreText(text: string): { score: number; category: Category; hits: string[] } {
   let score = 0;
   let category: Category = 'Uncategorized';

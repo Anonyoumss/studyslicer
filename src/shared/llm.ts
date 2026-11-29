@@ -1,9 +1,11 @@
 import { buildJudgePrompt } from './knowledge';
 import type {
+  ApiEntry,
   ConcreteProvider,
   LlmStatus,
   PageContext,
   Settings,
+  VaultProvider,
 } from './types';
 
 export interface LlmJudgeResult {
@@ -20,15 +22,15 @@ interface RawJudge {
   keywords?: unknown;
 }
 
-// Latest model catalogues (Nov 2026) — surfaced as dropdowns in Settings.
+// Latest model catalogues — surfaced as dropdowns in the API key vault.
 export const MODEL_CATALOG: Record<ConcreteProvider, { id: string; label: string }[]> = {
   gemini: [
-    { id: 'gemini-3.1-flash', label: 'gemini-3.1-flash — Lightweight default (cheap, fast)' },
-    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash — Recommended (fast & accurate)' },
-    { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite — Ultra-fast / high volume' },
-    { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen — Gemini 4 fast reasoning' },
+    { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite — Default (ultra-fast, low cost)' },
+    { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite — Fast high-volume' },
+    { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash — Balanced' },
+    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash — High-capability Flash' },
+    { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen — Gemini 4 fast' },
     { id: 'gemini-4-neon', label: 'gemini-4-neon — Gemini 4 flagship' },
-    { id: 'gemini-4-carbon', label: 'gemini-4-carbon — Gemini 4 deep reasoning' },
   ],
   openai: [
     { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini — Fast & cost-effective' },
@@ -44,6 +46,9 @@ export const MODEL_CATALOG: Record<ConcreteProvider, { id: string; label: string
   ],
   ollama: [], // free-form local model name
 };
+
+/** Fallback models tried automatically when a Gemini model ID 404s. */
+const GEMINI_404_FALLBACKS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 
 function parseJudgeJson(text: string): LlmJudgeResult | null {
   const match = text.match(/\{[\s\S]*\}/);
@@ -65,7 +70,7 @@ function parseJudgeJson(text: string): LlmJudgeResult | null {
   }
 }
 
-// ── Raw text generation per provider ────────────────────────────────────────
+// ── Unified API key vault ───────────────────────────────────────────────────
 
 /** All configured Gemini keys (primary + rotation pool, deduped). */
 export function geminiKeys(settings: Settings): string[] {
@@ -75,63 +80,115 @@ export function geminiKeys(settings: Settings): string[] {
   return [...new Set(pool)];
 }
 
-/** True when the error is a rate-limit / quota failure worth rotating keys for. */
-function isQuotaError(err: unknown): boolean {
+let entrySeq = 0;
+export function newEntryId(): string {
+  return `e${Date.now().toString(36)}${(entrySeq++).toString(36)}`;
+}
+
+/**
+ * Ordered list of usable credentials. When the vault has entries it is
+ * authoritative; otherwise legacy single-provider fields are synthesised
+ * into entries (one per Gemini key for rotation).
+ */
+export function entriesFor(settings: Settings): ApiEntry[] {
+  if (settings.apiEntries?.length) {
+    // Vault order is authoritative: every enabled entry is tried
+    // top-to-bottom with automatic failover.
+    return settings.apiEntries.filter((e) => e.enabled !== false);
+  }
+  const legacy: ApiEntry[] = [];
+  for (const key of geminiKeys(settings)) {
+    legacy.push({ id: `legacy-gemini-${key.slice(-6)}`, provider: 'gemini', apiKey: key, baseUrl: '', model: settings.geminiModel, enabled: true });
+  }
+  if (settings.openaiApiKey) {
+    legacy.push({ id: 'legacy-openai', provider: 'openai', apiKey: settings.openaiApiKey, baseUrl: '', model: settings.openaiModel, enabled: true });
+  }
+  if (settings.anthropicApiKey) {
+    legacy.push({ id: 'legacy-anthropic', provider: 'anthropic', apiKey: settings.anthropicApiKey, baseUrl: '', model: settings.anthropicModel, enabled: true });
+  }
+  legacy.push({ id: 'legacy-ollama', provider: 'ollama', apiKey: settings.ollamaBaseUrl, baseUrl: '', model: settings.ollamaModel, enabled: true });
+  if (settings.provider === 'auto') return legacy;
+  return legacy.filter((e) => e.provider === settings.provider);
+}
+
+// ── Per-entry cooldowns (in-memory, service-worker lifetime) ────────────────
+
+const cooldowns = new Map<string, number>();
+const COOLDOWN_MS = 60_000;
+
+function cooledDown(entry: ApiEntry): boolean {
+  const until = cooldowns.get(entry.id) ?? 0;
+  if (until <= Date.now()) {
+    cooldowns.delete(entry.id);
+    return false;
+  }
+  return true;
+}
+
+function markCooldown(entry: ApiEntry): void {
+  cooldowns.set(entry.id, Date.now() + COOLDOWN_MS);
+}
+
+/** True when the error is a rate-limit / quota / model failure worth failing over for. */
+function isRetryableEntryError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /429|403|quota|rate.?limit|resource.?exhausted/i.test(msg);
+  return /429|403|404|quota|rate.?limit|resource.?exhausted|not.?found|timeout|network|failed to fetch|fetch/i.test(msg);
 }
 
-async function generateGeminiWithKey(key: string, model: string, prompt: string, maxTokens: number): Promise<string> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: maxTokens,
-          responseMimeType: 'application/json',
-        },
-      }),
-    },
-  );
-  if (!res.ok) throw new Error(`Gemini ${res.status}`);
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-}
+// ── Raw text generation per vault entry ─────────────────────────────────────
 
-async function generateGemini(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
-  const keys = geminiKeys(settings);
-  if (!keys.length) throw new Error('Gemini: no API key configured');
+async function generateGeminiEntry(entry: ApiEntry, prompt: string, maxTokens: number): Promise<string> {
+  const models = [entry.model, ...GEMINI_404_FALLBACKS.filter((m) => m !== entry.model)];
   let lastErr: unknown = null;
-  for (const key of keys) {
+  for (const model of models) {
     try {
-      return await generateGeminiWithKey(key, settings.geminiModel, prompt, maxTokens);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': entry.apiKey,
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: maxTokens,
+              responseMimeType: 'application/json',
+            },
+          }),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`Gemini ${res.status}${body ? ` ${body.slice(0, 120)}` : ''}`);
+      }
+      const data = (await res.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      if (model !== entry.model) entry.model = model; // remember working fallback
+      return text;
     } catch (e) {
       lastErr = e;
-      // Rotate to the next key only on quota/rate-limit errors.
-      if (!isQuotaError(e) || key === keys[keys.length - 1]) break;
+      const msg = e instanceof Error ? e.message : String(e);
+      // Only fall back to other models on 404 / not-found errors.
+      if (!/404|not.?found/i.test(msg)) break;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Gemini failed');
 }
 
-async function generateOpenAI(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
+async function generateOpenAIEntry(entry: ApiEntry, prompt: string, maxTokens: number): Promise<string> {
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${settings.openaiApiKey}`,
+      Authorization: `Bearer ${entry.apiKey}`,
     },
     body: JSON.stringify({
-      model: settings.openaiModel,
+      model: entry.model,
       temperature: 0.1,
       max_tokens: maxTokens,
       response_format: { type: 'json_object' },
@@ -145,16 +202,16 @@ async function generateOpenAI(settings: Settings, prompt: string, maxTokens = 40
   return data.choices?.[0]?.message?.content ?? '';
 }
 
-async function generateAnthropic(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
+async function generateAnthropicEntry(entry: ApiEntry, prompt: string, maxTokens: number): Promise<string> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-api-key': settings.anthropicApiKey,
+      'x-api-key': entry.apiKey,
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: settings.anthropicModel,
+      model: entry.model,
       max_tokens: maxTokens,
       temperature: 0.1,
       system: 'Reply with strict JSON only. No markdown, no prose.',
@@ -168,13 +225,13 @@ async function generateAnthropic(settings: Settings, prompt: string, maxTokens =
   return (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
 }
 
-async function generateOllama(settings: Settings, prompt: string, maxTokens = 400): Promise<string> {
-  const base = settings.ollamaBaseUrl.replace(/\/+$/, '');
+async function generateOllamaEntry(entry: ApiEntry, prompt: string, maxTokens: number): Promise<string> {
+  const base = (entry.apiKey || entry.baseUrl || 'http://localhost:11434').replace(/\/+$/, '');
   const res = await fetch(`${base}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: settings.ollamaModel,
+      model: entry.model,
       stream: false,
       format: 'json',
       messages: [
@@ -192,39 +249,99 @@ async function generateOllama(settings: Settings, prompt: string, maxTokens = 40
   return data.message?.content ?? '';
 }
 
-/** Generate raw text from a concrete provider. */
+async function generateCustomOpenAIEntry(entry: ApiEntry, prompt: string, maxTokens: number): Promise<string> {
+  const base = (entry.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(entry.apiKey ? { Authorization: `Bearer ${entry.apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: entry.model,
+      temperature: 0.1,
+      max_tokens: maxTokens,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+  if (!res.ok) throw new Error(`Custom ${res.status}`);
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  return data.choices?.[0]?.message?.content ?? '';
+}
+
+export async function generateWithEntry(entry: ApiEntry, prompt: string, maxTokens = 400): Promise<string> {
+  switch (entry.provider as VaultProvider) {
+    case 'gemini': return generateGeminiEntry(entry, prompt, maxTokens);
+    case 'openai': return generateOpenAIEntry(entry, prompt, maxTokens);
+    case 'anthropic': return generateAnthropicEntry(entry, prompt, maxTokens);
+    case 'ollama': return generateOllamaEntry(entry, prompt, maxTokens);
+    case 'custom-openai': return generateCustomOpenAIEntry(entry, prompt, maxTokens);
+  }
+}
+
+export interface SmartResult {
+  text: string;
+  provider: ConcreteProvider;
+  entry: ApiEntry;
+}
+
+/** Map a vault provider onto the concrete provider used for verdict sources. */
+export function concreteOf(p: VaultProvider): ConcreteProvider {
+  return p === 'custom-openai' ? 'openai' : p;
+}
+
+/**
+ * Try every enabled vault entry in order. On failure the entry is cooled
+ * down and the next one is tried — classification never hard-fails while
+ * any credential remains.
+ */
+export async function generateSmart(
+  settings: Settings,
+  prompt: string,
+  maxTokens = 400,
+): Promise<SmartResult> {
+  const entries = entriesFor(settings);
+  if (!entries.length) throw new Error('no API key configured');
+  let lastErr: unknown = null;
+  for (const entry of entries) {
+    if (cooledDown(entry)) continue;
+    try {
+      const text = await generateWithEntry(entry, prompt, maxTokens);
+      cooldowns.delete(entry.id);
+      return { text, provider: concreteOf(entry.provider), entry };
+    } catch (e) {
+      lastErr = e;
+      if (isRetryableEntryError(e)) markCooldown(entry);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('All API entries failed');
+}
+
+/** Generate raw text via the legacy (provider, settings) signature. */
 export async function generateText(
   provider: ConcreteProvider,
   settings: Settings,
   prompt: string,
   maxTokens = 400,
 ): Promise<string> {
-  switch (provider) {
-    case 'gemini':
-      return generateGemini(settings, prompt, maxTokens);
-    case 'openai':
-      return generateOpenAI(settings, prompt, maxTokens);
-    case 'anthropic':
-      return generateAnthropic(settings, prompt, maxTokens);
-    case 'ollama':
-      return generateOllama(settings, prompt, maxTokens);
-  }
-}
-
-function providerConfigured(p: ConcreteProvider, s: Settings): boolean {
-  switch (p) {
-    case 'gemini': return geminiKeys(s).length > 0;
-    case 'openai': return !!s.openaiApiKey;
-    case 'anthropic': return !!s.anthropicApiKey;
-    case 'ollama': return true; // reachable or not is discovered by probing
-  }
-}
-
-function providerOrder(settings: Settings): ConcreteProvider[] {
-  const all: ConcreteProvider[] = ['gemini', 'openai', 'anthropic', 'ollama'];
-  const configured = all.filter((p) => providerConfigured(p, settings));
-  if (settings.provider === 'auto') return configured;
-  return configured.filter((p) => p === settings.provider);
+  const entry: ApiEntry = {
+    id: `legacy-${provider}`,
+    provider,
+    apiKey:
+      provider === 'gemini'
+        ? (geminiKeys(settings)[0] ?? '')
+        : provider === 'openai'
+          ? settings.openaiApiKey
+          : provider === 'anthropic'
+            ? settings.anthropicApiKey
+            : settings.ollamaBaseUrl,
+    baseUrl: '',
+    model: modelFor(provider, settings),
+    enabled: true,
+  };
+  return generateWithEntry(entry, prompt, maxTokens);
 }
 
 export function modelFor(provider: ConcreteProvider, s: Settings): string {
@@ -238,53 +355,58 @@ export function modelFor(provider: ConcreteProvider, s: Settings): string {
 
 // ── Probing ─────────────────────────────────────────────────────────────────
 
-export async function probeProvider(
-  settings: Settings,
-): Promise<{ ok: boolean; provider?: ConcreteProvider; model?: string; error?: string }> {
-  const order = providerOrder(settings);
-  if (!order.length) return { ok: false, error: 'no provider configured' };
-
-  const errors: string[] = [];
-  for (const p of order) {
-    try {
-      if (p === 'gemini') {
-        const key = geminiKeys(settings)[0];
-        await generateGeminiWithKey(key, settings.geminiModel, 'Reply with {"ok":true}', 20);
-        return { ok: true, provider: 'gemini', model: settings.geminiModel };
-      }
-      if (p === 'openai') {
-        const res = await fetch('https://api.openai.com/v1/models', {
-          headers: { Authorization: `Bearer ${settings.openaiApiKey}` },
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return { ok: true, provider: 'openai', model: settings.openaiModel };
-      }
-      if (p === 'anthropic') {
-        const res = await fetch('https://api.anthropic.com/v1/models', {
-          headers: {
-            'x-api-key': settings.anthropicApiKey,
-            'anthropic-version': '2023-06-01',
-          },
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return { ok: true, provider: 'anthropic', model: settings.anthropicModel };
-      }
-      // ollama
-      const base = settings.ollamaBaseUrl.replace(/\/+$/, '');
+export async function probeEntry(entry: ApiEntry): Promise<{ ok: boolean; model?: string; error?: string }> {
+  try {
+    if (entry.provider === 'openai' || entry.provider === 'custom-openai') {
+      const base = (entry.provider === 'custom-openai' ? entry.baseUrl : 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const res = await fetch(`${base}/models`, {
+        headers: entry.apiKey ? { Authorization: `Bearer ${entry.apiKey}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { ok: true, model: entry.model };
+    }
+    if (entry.provider === 'anthropic') {
+      const res = await fetch('https://api.anthropic.com/v1/models', {
+        headers: {
+          'x-api-key': entry.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { ok: true, model: entry.model };
+    }
+    if (entry.provider === 'ollama') {
+      const base = (entry.apiKey || entry.baseUrl || 'http://localhost:11434').replace(/\/+$/, '');
       const res = await fetch(`${base}/api/tags`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { models?: { name: string }[] };
       const names = (data.models ?? []).map((m) => m.name);
       const hasModel = names.some(
-        (n) => n === settings.ollamaModel || n.split(':')[0] === settings.ollamaModel.split(':')[0],
+        (n) => n === entry.model || n.split(':')[0] === entry.model.split(':')[0],
       );
-      if (hasModel || names.length === 0) {
-        return { ok: true, provider: 'ollama', model: settings.ollamaModel };
-      }
-      errors.push(`ollama: model "${settings.ollamaModel}" not pulled`);
-    } catch (e) {
-      errors.push(`${p}: ${e instanceof Error ? e.message : String(e)}`);
+      if (hasModel || names.length === 0) return { ok: true, model: entry.model };
+      throw new Error(`model "${entry.model}" not pulled`);
     }
+    // gemini — real generateContent probe so 404 model IDs surface here too
+    await generateGeminiEntry(entry, 'Reply with {"ok":true}', 20);
+    return { ok: true, model: entry.model };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function probeProvider(
+  settings: Settings,
+): Promise<{ ok: boolean; provider?: ConcreteProvider; model?: string; error?: string }> {
+  const entries = entriesFor(settings);
+  if (!entries.length) return { ok: false, error: 'no API key configured' };
+  const errors: string[] = [];
+  for (const entry of entries) {
+    const probe = await probeEntry(entry);
+    if (probe.ok) {
+      return { ok: true, provider: concreteOf(entry.provider), model: probe.model };
+    }
+    errors.push(`${entry.provider}: ${probe.error}`);
   }
   return { ok: false, error: errors.join(' | ') || 'no provider reachable' };
 }
@@ -297,21 +419,10 @@ export async function judgeWithLlm(
   topics: string[],
 ): Promise<{ result: LlmJudgeResult; provider: ConcreteProvider }> {
   const prompt = buildJudgePrompt(ctx, settings.strictness, topics);
-  const order = providerOrder(settings);
-  if (!order.length) throw new Error('no LLM provider configured');
-
-  let lastErr: unknown = null;
-  for (const p of order) {
-    try {
-      const text = await generateText(p, settings, prompt);
-      const parsed = parseJudgeJson(text);
-      if (parsed) return { result: parsed, provider: p };
-      throw new Error(`${p} returned unparseable JSON`);
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error('LLM unavailable');
+  const { text, provider } = await generateSmart(settings, prompt);
+  const parsed = parseJudgeJson(text);
+  if (!parsed) throw new Error(`${provider} returned unparseable JSON`);
+  return { result: parsed, provider };
 }
 
 export function statusFromProbe(

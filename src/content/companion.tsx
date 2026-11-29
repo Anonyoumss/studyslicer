@@ -185,15 +185,18 @@ function CompanionWidget({ settings }: { settings: Settings }) {
     setHintLoading(false);
   }, []);
 
-  if (!settings.companionEnabled || !state?.session) return null;
+  // Mount immediately — never gate the FAB on a successful state fetch.
+  // The card fills in once GET_COMPANION_STATE resolves (or stays hidden
+  // if there is genuinely no session).
+  if (!settings.companionEnabled) return null;
 
-  const reward = state.pomodoro.rewardUntil > Date.now();
+  const reward = (state?.pomodoro.rewardUntil ?? 0) > Date.now();
   const mood = reward ? 'reward' : 'study';
 
   return (
     <div className="ss-comp-root">
       <AnimatePresence>
-        {open && state && (
+        {open && state?.session && (
           <CompanionCard
             state={state}
             onClose={() => setOpen(false)}

@@ -11,8 +11,8 @@ import {
   effectiveSessionTopics,
   SOCIAL_DISTRACTION_DOMAINS,
 } from './knowledge';
-import { classifyHeuristic } from './heuristics';
-import { generateText, judgeWithLlm, probeProvider, statusFromProbe } from './llm';
+import { classifyHeuristic, matchOfflineTopics } from './heuristics';
+import { generateSmart, judgeWithLlm, probeProvider, statusFromProbe } from './llm';
 import {
   getLlmStatus,
   getPomodoro,
@@ -23,7 +23,6 @@ import {
   isRewardActive,
   setLlmStatus,
 } from './settings';
-import { geminiKeys } from './llm';
 import type {
   Category,
   ConcreteProvider,
@@ -178,8 +177,33 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
     }
   }
 
-  // 5. Offline fallback — best-effort heuristic guess; never hard-blocks
-  //    except obvious distraction domains under strict mode + active session.
+  // 5. Offline fallback — strict topic-keyword matcher when a session is
+  //    active: matching study keywords allow the page, anything else on a
+  //    non-allowlisted domain is blocked immediately (Focus Shield).
+  if (sessionActive) {
+    const hit = matchOfflineTopics(ctx, topics, settings.customAllowedKeywords ?? []);
+    if (hit) {
+      const verdict: VerdictResult = {
+        verdict: 'ALLOWED',
+        category: 'Uncategorized',
+        reason: `Offline keyword match: "${hit}".`,
+        source: 'offline-keyword',
+        keywords: [hit],
+      };
+      await cacheResult(ctx, verdict);
+      return verdict;
+    }
+    const verdict: VerdictResult = {
+      verdict: 'BLOCKED',
+      category: 'Distraction',
+      reason:
+        'No study-topic keywords found and AI is offline — blocked by the local topic matcher. Add custom allowed keywords in Settings or connect an API key.',
+      source: 'offline-strict',
+    };
+    await cacheResult(ctx, verdict);
+    return verdict;
+  }
+
   const fallback: VerdictResult = {
     verdict: 'ALLOWED',
     category: 'Uncategorized',
@@ -188,14 +212,6 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
     source: 'fallback',
     keywords: heur.matchedKeywords,
   };
-  if (sessionActive && settings.strictness === 'strict' && heur.matchedKeywords.length === 0) {
-    const domain = domainOf(ctx.url);
-    if (DISTRACTION_DOMAINS.some((d) => domain.includes(d.split('/')[0]))) {
-      fallback.verdict = 'BLOCKED';
-      fallback.category = 'Distraction';
-      fallback.reason = 'Strict mode offline fallback: known distraction domain.';
-    }
-  }
   await cacheResult(ctx, fallback);
   return fallback;
 }
@@ -288,35 +304,20 @@ export async function expandCustomTopics(topics?: string[]): Promise<number> {
     .map((t) => `- ${t}`)
     .join('\n')}`;
 
-  const order: ConcreteProvider[] =
-    settings.provider === 'auto'
-      ? (['gemini', 'openai', 'anthropic', 'ollama'] as ConcreteProvider[])
-      : [settings.provider as ConcreteProvider];
-
-  const hasKey: Record<ConcreteProvider, boolean> = {
-    gemini: geminiKeys(settings).length > 0,
-    openai: !!settings.openaiApiKey,
-    anthropic: !!settings.anthropicApiKey,
-    ollama: true,
-  };
-
-  for (const p of order) {
-    if (p !== 'ollama' && !hasKey[p]) continue;
-    try {
-      const text = await generateText(p, settings, prompt, 500);
-      const match = text.match(/\{[\s\S]*\}/);
-      if (!match) continue;
-      const parsed = JSON.parse(match[0]) as { keywords?: unknown };
-      const keywords = Array.isArray(parsed.keywords)
-        ? parsed.keywords.filter((k): k is string => typeof k === 'string')
-        : [];
-      if (keywords.length) {
-        await learnKeywords(keywords, 'Uncategorized', 'user-topic');
-        return keywords.length;
-      }
-    } catch {
-      // try next provider
+  try {
+    const { text } = await generateSmart(settings, prompt, 500);
+    const match = text.match(/\{[\s\S]*\}/);
+    if (!match) return 0;
+    const parsed = JSON.parse(match[0]) as { keywords?: unknown };
+    const keywords = Array.isArray(parsed.keywords)
+      ? parsed.keywords.filter((k): k is string => typeof k === 'string')
+      : [];
+    if (keywords.length) {
+      await learnKeywords(keywords, 'Uncategorized', 'user-topic');
+      return keywords.length;
     }
+  } catch {
+    // all entries failed
   }
   return 0;
 }

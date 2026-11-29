@@ -4,7 +4,7 @@ import {
   recordOverride,
   refreshLlmStatus,
 } from '../shared/classifier';
-import { generateText } from '../shared/llm';
+import { generateSmart, probeEntry } from '../shared/llm';
 import { effectiveSessionTopics } from '../shared/knowledge';
 import {
   getLiveSummary,
@@ -257,6 +257,18 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           sendResponse({ ok: true, dates: await lookupDates() });
           break;
         }
+        case 'TEST_API_ENTRY': {
+          const probe = await probeEntry(msg.entry);
+          const status = probe.ok
+            ? ('active' as const)
+            : /404|not.?found/i.test(probe.error ?? '')
+              ? ('invalid' as const)
+              : /429|quota|rate/i.test(probe.error ?? '')
+                ? ('rate-limited' as const)
+                : ('invalid' as const);
+          sendResponse({ ok: probe.ok, status, error: probe.error });
+          break;
+        }
         case 'OPEN_DASHBOARD': {
           await chrome.tabs.create({
             url: chrome.runtime.getURL('src/dashboard/dashboard.html'),
@@ -358,24 +370,9 @@ async function companionHint(): Promise<string> {
   const topics = effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics);
   const prompt = `Give ONE short, practical study hint (max 25 words) to help a student studying: ${topics.slice(0, 6).join(', ') || 'standardized tests'}. No markdown, no preamble — just the hint.`;
   try {
-    const order =
-      settings.provider === 'auto'
-        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
-        : ([settings.provider] as const);
-    for (const p of order) {
-      if (p !== 'ollama') {
-        const configured =
-          p === 'gemini'
-            ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
-            : p === 'openai'
-              ? !!settings.openaiApiKey
-              : !!settings.anthropicApiKey;
-        if (!configured) continue;
-      }
-      const text = await generateText(p as ConcreteProvider, settings, prompt, 120);
-      const hint = text.trim().replace(/^["']|["']$/g, '');
-      if (hint.length > 5) return hint.slice(0, 300);
-    }
+    const { text } = await generateSmart(settings, prompt, 120);
+    const hint = text.trim().replace(/^["']|["']$/g, '');
+    if (hint.length > 5) return hint.slice(0, 300);
   } catch {
     /* fall through to canned hint */
   }
@@ -489,27 +486,11 @@ async function dreamMotto(settings: import('../shared/types').Settings): Promise
 
   try {
     const prompt = `Write ONE short motivational study line (max 20 words) for a student whose dream goal is: university "${uni || 'their dream university'}", required tests "${testSummary || 'standardized tests'}"${score ? `, overall target "${score}"` : ''}. No markdown, no quotes, just the line.`;
-    const settings2 = settings;
-    const order =
-      settings2.provider === 'auto'
-        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
-        : ([settings2.provider] as const);
-    for (const p of order) {
-      if (p !== 'ollama') {
-        const configured =
-          p === 'gemini'
-            ? settings2.geminiApiKeys.length + (settings2.geminiApiKey ? 1 : 0) > 0
-            : p === 'openai'
-              ? !!settings2.openaiApiKey
-              : !!settings2.anthropicApiKey;
-        if (!configured) continue;
-      }
-      const text = await generateText(p as ConcreteProvider, settings2, prompt, 80);
-      const line = text.trim().replace(/^["']|["']$/g, '');
-      if (line.length > 5) {
-        await chrome.storage.local.set({ [DREAM_MOTTO_CACHE]: { key, line: line.slice(0, 200) } });
-        return line.slice(0, 200);
-      }
+    const { text } = await generateSmart(settings, prompt, 80);
+    const line = text.trim().replace(/^["']|["']$/g, '');
+    if (line.length > 5) {
+      await chrome.storage.local.set({ [DREAM_MOTTO_CACHE]: { key, line: line.slice(0, 200) } });
+      return line.slice(0, 200);
     }
   } catch {
     /* offline — use fallback */
@@ -540,23 +521,9 @@ async function suggestTopics(): Promise<string[]> {
 
   try {
     const prompt = `A student studies for standardized tests (SAT, SAAT, GAT, KFUPM, STEP, IELTS, TOEFL). Based on their recent allowed study activity below, suggest up to 8 specific study topics or keywords they should add to their focus list. Reply with JSON only: {"topics": ["..."]}\n\nRecent allowed searches:\n${recent.slice(-20).map((q) => `- ${q}`).join('\n') || '(none)'}\n\nCategories studied: ${cats.join(', ') || '(none)'}\n\nCurrent session topics: ${effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics).join(', ')}`;
-    const order =
-      settings.provider === 'auto'
-        ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
-        : ([settings.provider] as const);
-    for (const p of order) {
-      if (p !== 'ollama') {
-        const configured =
-          p === 'gemini'
-            ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
-            : p === 'openai'
-              ? !!settings.openaiApiKey
-              : !!settings.anthropicApiKey;
-        if (!configured) continue;
-      }
-      const text = await generateText(p as ConcreteProvider, settings, prompt, 300);
-      const m = text.match(/\{[\s\S]*\}/);
-      if (!m) continue;
+    const { text } = await generateSmart(settings, prompt, 300);
+    const m = text.match(/\{[\s\S]*\}/);
+    if (m) {
       const parsed = JSON.parse(m[0]) as { topics?: unknown };
       const topics = Array.isArray(parsed.topics)
         ? parsed.topics.filter((x): x is string => typeof x === 'string').slice(0, 8)
@@ -578,24 +545,10 @@ async function lookupDates(): Promise<{ deadline: string; dates: { label: string
   const today = new Date().toISOString().slice(0, 10);
   const prompt = `Today is ${today}. For a student applying to "${uni}" who must take these tests: ${tests}. Reply with STRICT JSON only (no markdown): {"deadline":"YYYY-MM-DD application deadline or empty string","dates":[{"label":"short label e.g. GAT exam / SAT registration","date":"YYYY-MM-DD"}]}. Include the application deadline and up to 6 upcoming registration/exam dates for the next 12 months. Use empty strings if unknown.`;
 
-  const order =
-    settings.provider === 'auto'
-      ? (['gemini', 'openai', 'anthropic', 'ollama'] as const)
-      : ([settings.provider] as const);
-  for (const p of order) {
-    if (p !== 'ollama') {
-      const configured =
-        p === 'gemini'
-          ? settings.geminiApiKeys.length + (settings.geminiApiKey ? 1 : 0) > 0
-          : p === 'openai'
-            ? !!settings.openaiApiKey
-            : !!settings.anthropicApiKey;
-      if (!configured) continue;
-    }
-    try {
-      const text = await generateText(p as ConcreteProvider, settings, prompt, 500);
-      const m = text.match(/\{[\s\S]*\}/);
-      if (!m) continue;
+  try {
+    const { text } = await generateSmart(settings, prompt, 500);
+    const m = text.match(/\{[\s\S]*\}/);
+    if (m) {
       const parsed = JSON.parse(m[0]) as {
         deadline?: unknown;
         dates?: unknown;
@@ -612,9 +565,9 @@ async function lookupDates(): Promise<{ deadline: string; dates: { label: string
             .slice(0, 8)
         : [];
       return { deadline: iso(parsed.deadline), dates };
-    } catch {
-      /* try next provider */
     }
+  } catch {
+    /* all entries failed */
   }
   return { deadline: '', dates: [] };
 }

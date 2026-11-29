@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   provider: 'gemini',
   geminiApiKey: '',
   geminiApiKeys: [],
-  geminiModel: 'gemini-3.1-flash',
+  geminiModel: 'gemini-3.1-flash-lite',
   openaiApiKey: '',
   openaiModel: 'gpt-5.4-mini',
   anthropicApiKey: '',
@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ollamaModel: 'llama3.2',
   strictness: 'balanced',
   customTopics: [],
+  customAllowedKeywords: [],
   allowedDomains: [],
   presetAllowlist: ['pomodoro', 'desmos', 'dict', 'khan'],
   darkMode: 'system',
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   upcomingDates: [],
   dreamExam: '',
   dreamScore: '',
+  apiEntries: [],
 };
 
 // Rename allowlist preset ids across versions.
@@ -77,6 +79,9 @@ export async function getSettings(): Promise<Settings> {
   s.dreamTests = Array.isArray(s.dreamTests) ? s.dreamTests : [];
   s.applicationDeadline = s.applicationDeadline ?? '';
   s.upcomingDates = Array.isArray(s.upcomingDates) ? s.upcomingDates : [];
+  // v0.0.6 defaults.
+  s.customAllowedKeywords = Array.isArray(s.customAllowedKeywords) ? s.customAllowedKeywords : [];
+  s.apiEntries = Array.isArray(s.apiEntries) ? s.apiEntries : [];
   return s;
 }
 

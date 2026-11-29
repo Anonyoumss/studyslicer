@@ -6,10 +6,13 @@ import {
   CheckCircle2,
   Download,
   Flame,
+  FlaskConical,
   ImagePlus,
+  KeyRound,
   Lock,
   Monitor,
   Moon,
+  Plus,
   RefreshCw,
   Search,
   Settings2,
@@ -33,9 +36,13 @@ import {
 } from '../shared/knowledge';
 import { applyTheme, resolveMode } from '../shared/theme';
 import { setUiLanguage, t } from '../shared/i18n';
-import type { ConcreteProvider } from '../shared/types';
+import { newEntryId } from '../shared/llm';
+import type { LlmProvider, VaultProvider } from '../shared/types';
 import type {
   Analytics,
+  ApiEntry,
+  ApiEntryStatus,
+  CompanionState,
   DreamTest,
   LogEntry,
   LlmStatus,
@@ -49,12 +56,45 @@ const SPRING = { type: 'spring' as const, stiffness: 700, damping: 47 };
 
 type Tab = 'log' | 'analytics' | 'settings';
 
-const PROVIDER_OPTIONS: { id: ConcreteProvider; label: string }[] = [
+const PROVIDER_OPTIONS: { id: LlmProvider; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
   { id: 'gemini', label: 'Gemini' },
   { id: 'ollama', label: 'Ollama' },
   { id: 'openai', label: 'OpenAI' },
   { id: 'anthropic', label: 'Claude' },
 ];
+
+const VAULT_PROVIDER_OPTIONS: { id: VaultProvider; label: string }[] = [
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Claude' },
+  { id: 'ollama', label: 'Ollama Local' },
+  { id: 'custom-openai', label: 'Custom OpenAI-compatible' },
+];
+
+const ENTRY_STATUS_CLASS: Record<ApiEntryStatus, string> = {
+  untested: 'chip-neutral',
+  active: 'chip-allowed',
+  'rate-limited': 'chip-highlight',
+  invalid: 'chip-blocked',
+};
+
+const ENTRY_STATUS_KEY: Record<ApiEntryStatus, string> = {
+  untested: 'entryStatusUntested',
+  active: 'entryStatusActive',
+  'rate-limited': 'entryStatusRateLimited',
+  invalid: 'entryStatusInvalid',
+};
+
+function defaultModelFor(p: VaultProvider): string {
+  switch (p) {
+    case 'gemini': return 'gemini-3.1-flash-lite';
+    case 'openai': return 'gpt-5.4-mini';
+    case 'anthropic': return 'claude-sonnet-5-5';
+    case 'ollama': return 'llama3.2';
+    case 'custom-openai': return '';
+  }
+}
 
 const THEME_OPTIONS = [
   { id: 'academic' as const, label: 'Tactile Academic' },
@@ -80,7 +120,7 @@ const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
 ];
 
 const END_REASON_MIN = 80;
-const APP_VERSION = '0.0.5';
+const APP_VERSION = '0.0.6';
 
 function daysUntil(iso: string): number | null {
   if (!iso) return null;
@@ -137,6 +177,10 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
   const [session, setSession] = useState<import('../shared/types').FocusSession | null>(null);
+  const [companion, setCompanion] = useState<CompanionState | null>(null);
+  const [hint, setHint] = useState('');
+  const [hintLoading, setHintLoading] = useState(false);
+  const [dreamImgIdx, setDreamImgIdx] = useState(0);
   const [streak, setStreak] = useState(0);
   const [filter, setFilter] = useState<'all' | 'allowed' | 'blocked' | 'search'>('all');
   const [saved, setSaved] = useState(false);
@@ -150,13 +194,14 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    const [log, an, st, llm, sum, sk] = await Promise.all([
+    const [log, an, st, llm, sum, sk, comp] = await Promise.all([
       chrome.runtime.sendMessage({ type: 'GET_LOG', limit: 300 }),
       chrome.runtime.sendMessage({ type: 'GET_ANALYTICS', days: 14 }),
       chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }),
       chrome.runtime.sendMessage({ type: 'PROBE_LLM' }),
       chrome.runtime.sendMessage({ type: 'GET_LIVE_SUMMARY' }),
       chrome.runtime.sendMessage({ type: 'GET_STREAK' }),
+      chrome.runtime.sendMessage({ type: 'GET_COMPANION_STATE' }),
     ]);
     if (log.ok) setEntries(log.entries);
     if (an.ok) setAnalytics(an.analytics);
@@ -164,6 +209,7 @@ export default function App() {
     if (llm.ok) setLlmStatus(llm.status);
     if (sum.ok) setSession(sum.summary?.session ?? null);
     if (sk.ok) setStreak(sk.streak ?? 0);
+    if (comp.ok) setCompanion(comp.companion ?? null);
   }, []);
 
   useEffect(() => {
@@ -222,6 +268,16 @@ export default function App() {
       if (r.ok) setLlmStatus(r.status);
     });
   }, [settings]);
+
+  const requestHint = useCallback(async () => {
+    setHintLoading(true);
+    const r = (await chrome.runtime.sendMessage({ type: 'COMPANION_HINT' })) as {
+      ok: boolean;
+      hint?: string;
+    };
+    setHintLoading(false);
+    if (r.ok && r.hint) setHint(r.hint);
+  }, []);
 
   const testConnection = useCallback(async () => {
     setTesting(true);
@@ -369,69 +425,48 @@ export default function App() {
     reader.readAsDataURL(file);
   }, [addDreamImage]);
 
-  const renderProviderFields = (p: ConcreteProvider) => {
-    if (!settings) return null;
-    const modelField = `${p}Model` as keyof Settings;
-    return (
-      <div key={p} className="provider-block">
-        {p === 'gemini' && (
-          <Field label={t('apiKeys')}>
-            <ChipInput
-              values={settings.geminiApiKeys}
-              onChange={(v) => {
-                update('geminiApiKeys', v);
-                if (v.length) update('geminiApiKey', v[0]);
-              }}
-              placeholder="AIza… — multiple keys rotate automatically on quota errors"
-            />
-          </Field>
-        )}
-        {p === 'openai' && (
-          <Field label={t('apiKey')}>
-            <input
-              className="input mono"
-              type="password"
-              placeholder="sk-…"
-              value={settings.openaiApiKey}
-              onChange={(e) => update('openaiApiKey', e.target.value)}
-            />
-          </Field>
-        )}
-        {p === 'anthropic' && (
-          <Field label={t('apiKey')}>
-            <input
-              className="input mono"
-              type="password"
-              placeholder="sk-ant-…"
-              value={settings.anthropicApiKey}
-              onChange={(e) => update('anthropicApiKey', e.target.value)}
-            />
-          </Field>
-        )}
-        {p === 'ollama' && (
-          <Field label={t('serverUrl')}>
-            <input
-              className="input mono"
-              value={settings.ollamaBaseUrl}
-              onChange={(e) => update('ollamaBaseUrl', e.target.value)}
-            />
-          </Field>
-        )}
-        <Field label={t('model')}>
-          <ModelPicker
-            provider={p}
-            value={(settings[modelField] as string) ?? ''}
-            onChange={(v) => update(modelField, v)}
-          />
-        </Field>
-      </div>
-    );
-  };
+  // ── Unified API key vault ──────────────────────────────────────────────
 
-  const activeProvider: ConcreteProvider =
-    settings && settings.provider !== 'auto' && settings.provider !== undefined
-      ? (settings.provider as ConcreteProvider)
-      : 'gemini';
+  const updateEntry = useCallback((id: string, patch: Partial<ApiEntry>) => {
+    setSettings((s) =>
+      s ? { ...s, apiEntries: s.apiEntries.map((e) => (e.id === id ? { ...e, ...patch } : e)) } : s,
+    );
+  }, []);
+
+  const addEntry = useCallback(() => {
+    setSettings((s) => {
+      if (!s) return s;
+      const entry: ApiEntry = {
+        id: newEntryId(),
+        provider: 'gemini',
+        apiKey: '',
+        baseUrl: '',
+        model: defaultModelFor('gemini'),
+        enabled: true,
+        status: 'untested',
+      };
+      return { ...s, apiEntries: [...s.apiEntries, entry] };
+    });
+  }, []);
+
+  const removeEntry = useCallback((id: string) => {
+    setSettings((s) => (s ? { ...s, apiEntries: s.apiEntries.filter((e) => e.id !== id) } : s));
+  }, []);
+
+  const [testingEntry, setTestingEntry] = useState<string | null>(null);
+  const testEntry = useCallback(async (entry: ApiEntry) => {
+    setTestingEntry(entry.id);
+    const r = (await chrome.runtime.sendMessage({ type: 'TEST_API_ENTRY', entry })) as {
+      ok: boolean;
+      status?: ApiEntryStatus;
+      error?: string;
+    };
+    setTestingEntry(null);
+    updateEntry(entry.id, {
+      status: r.status ?? 'invalid',
+      lastError: r.ok ? undefined : r.error,
+    });
+  }, [updateEntry]);
 
   const dreamUrls = (settings?.companionDreamImages ?? []).filter((i) => !i.startsWith('data:'));
   const dreamUploads = (settings?.companionDreamImages ?? []).filter((i) => i.startsWith('data:'));
@@ -486,11 +521,11 @@ export default function App() {
             <div style={{ flex: 1 }}>
               <h3 style={{ margin: '0 0 8px' }}>{t('whatsNew')}</h3>
               <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13, color: 'var(--text-muted)' }}>
-                <li>Adaptive Pomodoro: 25:00 study → break shown as 05:00 (3 real min) → 20:00/02:00 rhythm</li>
-                <li>Multi-test dream goal board with university templates, deadlines &amp; AI date lookup</li>
-                <li>Campus images now cached locally in IndexedDB — instant offline</li>
-                <li>One-click EN ↔ AR language switching</li>
-                <li>Solid Material 3 sliders, no glass tints</li>
+                <li>Fixed Gemini 404s — valid model catalog + automatic fallback to flash-lite</li>
+                <li>Unified API key vault: provider + key + model per entry, sequential failover</li>
+                <li>Strict offline topic-keyword blocker — works with zero API keys</li>
+                <li>Study companion now mounts instantly, even when AI is offline</li>
+                <li>Adaptive Pomodoro, multi-test goal board &amp; local image cache</li>
               </ul>
             </div>
             <button className="btn btn-tonal" style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={dismissWhatsNew}>
@@ -690,14 +725,120 @@ export default function App() {
             </h3>
             <Field label={t('provider')}>
               <SegmentedControl
-                options={PROVIDER_OPTIONS.map((p) => ({ id: p.id, label: p.label }))}
-                value={activeProvider}
+                options={PROVIDER_OPTIONS.map((p) => ({
+                  id: p.id,
+                  label: p.id === 'auto' ? t('providerAuto') : p.label,
+                }))}
+                value={settings.provider ?? 'auto'}
                 onChange={(v) => update('provider', v)}
               />
             </Field>
-            <div className="settings-grid" style={{ marginTop: 8 }}>
-              {renderProviderFields(activeProvider)}
-            </div>
+
+            {/* Unified API key vault */}
+            <Field label={t('apiVault')}>
+              <p className="muted" style={{ fontSize: 12, margin: '0 0 10px' }}>{t('apiVaultHint')}</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {(settings.apiEntries ?? []).map((entry, idx) => (
+                  <div
+                    key={entry.id}
+                    className="card"
+                    style={{ padding: 12, border: '1px solid var(--border)', borderRadius: 16, background: 'var(--bg-sunken, var(--bg))' }}
+                  >
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+                      <span className="mono muted" style={{ fontSize: 11 }}>#{idx + 1}</span>
+                      <select
+                        className="input"
+                        style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                        value={entry.provider}
+                        onChange={(e) => {
+                          const p = e.target.value as VaultProvider;
+                          updateEntry(entry.id, { provider: p, model: entry.model || defaultModelFor(p) });
+                        }}
+                        aria-label={t('provider')}
+                      >
+                        {VAULT_PROVIDER_OPTIONS.map((o) => (
+                          <option key={o.id} value={o.id}>{o.label}</option>
+                        ))}
+                      </select>
+                      <span className={`chip ${ENTRY_STATUS_CLASS[entry.status ?? 'untested']}`} style={{ fontSize: 10 }}>
+                        {t(ENTRY_STATUS_KEY[entry.status ?? 'untested'])}
+                      </span>
+                      <span style={{ marginInlineStart: 'auto', display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-tonal"
+                          style={{ padding: '4px 10px', fontSize: 11 }}
+                          disabled={testingEntry === entry.id}
+                          onClick={() => void testEntry(entry)}
+                        >
+                          {testingEntry === entry.id ? <RefreshCw size={11} /> : <FlaskConical size={11} />}
+                          {t('testEntry')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          style={{ padding: '4px 8px', fontSize: 11 }}
+                          onClick={() => removeEntry(entry.id)}
+                          aria-label={t('removeEntry')}
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    </div>
+                    <div className="settings-grid" style={{ gap: 8 }}>
+                      {entry.provider !== 'ollama' && (
+                        <input
+                          className="input mono"
+                          type={entry.provider === 'custom-openai' ? 'text' : 'password'}
+                          placeholder={
+                            entry.provider === 'custom-openai'
+                              ? 'API key (optional)'
+                              : 'API key…'
+                          }
+                          value={entry.apiKey}
+                          onChange={(e) => updateEntry(entry.id, { apiKey: e.target.value, status: 'untested' })}
+                        />
+                      )}
+                      {entry.provider === 'custom-openai' && (
+                        <input
+                          className="input mono"
+                          placeholder="https://openrouter.ai/api/v1"
+                          value={entry.baseUrl}
+                          onChange={(e) => updateEntry(entry.id, { baseUrl: e.target.value, status: 'untested' })}
+                        />
+                      )}
+                      {entry.provider === 'ollama' && (
+                        <input
+                          className="input mono"
+                          placeholder="http://localhost:11434"
+                          value={entry.apiKey || entry.baseUrl}
+                          onChange={(e) => updateEntry(entry.id, { apiKey: e.target.value, baseUrl: '', status: 'untested' })}
+                        />
+                      )}
+                      <ModelPicker
+                        provider={entry.provider === 'custom-openai' ? 'openai' : entry.provider}
+                        value={entry.model}
+                        onChange={(v) => updateEntry(entry.id, { model: v })}
+                      />
+                    </div>
+                    {entry.lastError && (
+                      <p className="muted" style={{ fontSize: 11, margin: '6px 0 0' }}>
+                        <XCircle size={11} style={{ verticalAlign: -1 }} /> {entry.lastError}
+                      </p>
+                    )}
+                  </div>
+                ))}
+                <button type="button" className="btn btn-tonal" style={{ alignSelf: 'flex-start', padding: '7px 14px', fontSize: 12 }} onClick={addEntry}>
+                  <Plus size={13} /> {t('addKey')}
+                </button>
+                {(settings.apiEntries ?? []).length === 0 && (
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    <KeyRound size={12} style={{ verticalAlign: -1 }} /> No keys yet — the offline topic blocker still works. Add a key for AI classification.
+                  </p>
+                )}
+              </div>
+            </Field>
+
             <Field label={t('strictness')}>
               <SegmentedControl
                 options={[
@@ -753,6 +894,15 @@ export default function App() {
                   <Sparkles size={13} /> {suggesting ? t('suggesting') : t('suggestTopics')}
                 </button>
               </div>
+            </Field>
+
+            <Field label={t('customAllowedKeywords')}>
+              <ChipInput
+                values={settings.customAllowedKeywords ?? []}
+                onChange={(v) => update('customAllowedKeywords', v)}
+                placeholder={t('addTopicPh')}
+              />
+              <p className="muted" style={{ fontSize: 11, margin: '6px 0 0' }}>{t('customKeywordsHint')}</p>
             </Field>
 
             <Field label={t('popupPresetsLbl')}>
@@ -1112,7 +1262,7 @@ export default function App() {
               <Sparkles size={16} style={{ verticalAlign: -2, marginInlineEnd: 6 }} />
               {t('studyCompanion')}
             </h3>
-            <div className="preset-grid" style={{ marginBottom: 4 }}>
+            <div className="preset-grid" style={{ marginBottom: 12 }}>
               <button
                 type="button"
                 className={`preset-chip ${settings.companionEnabled ? 'on' : ''}`}
@@ -1121,6 +1271,66 @@ export default function App() {
                 {settings.companionEnabled ? '✓ ' : ''}{t('companionEnabled')}
               </button>
             </div>
+
+            {/* Live companion preview — mirrors the on-page widget */}
+            <Field label={t('companionPreview')}>
+              <div
+                className="card"
+                style={{
+                  padding: 14,
+                  border: '1px solid var(--border)',
+                  borderRadius: 20,
+                  background: 'var(--surface)',
+                  display: 'flex',
+                  gap: 12,
+                  alignItems: 'flex-start',
+                }}
+              >
+                {(() => {
+                  const imgs = companion?.dreamImages ?? [];
+                  const img = imgs.length ? imgs[dreamImgIdx % imgs.length] : null;
+                  return img ? (
+                    <img
+                      src={img}
+                      alt=""
+                      onClick={() => setDreamImgIdx((i) => i + 1)}
+                      title={t('tapShuffle')}
+                      style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 14, border: '1px solid var(--border)', cursor: 'pointer', flexShrink: 0 }}
+                    />
+                  ) : (
+                    <div
+                      className="popup-logo"
+                      style={{ width: 56, height: 56, borderRadius: 14, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Sparkles size={22} />
+                    </div>
+                  );
+                })()}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>
+                    {companion?.motto || companion?.userMotto || t('studyCompanionTitle')}
+                  </div>
+                  <div className="muted" style={{ fontSize: 11, marginBottom: 8 }}>
+                    {companion?.session
+                      ? `${MODE_LABELS[companion.session.mode]} · ${fmtDur(companion.todayActiveSeconds ?? 0)}`
+                      : t('readyNoSession')}
+                    {companion?.streak ? ` · ${companion.streak}${t('dayStreak')}` : ''}
+                  </div>
+                  {hint && (
+                    <p style={{ fontSize: 12, margin: '0 0 8px', color: 'var(--text)' }}>{hint}</p>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-tonal"
+                    style={{ padding: '5px 12px', fontSize: 11 }}
+                    disabled={hintLoading}
+                    onClick={() => void requestHint()}
+                  >
+                    {hintLoading ? <RefreshCw size={11} /> : <Sparkles size={11} />} {t('studyHint')}
+                  </button>
+                </div>
+              </div>
+            </Field>
           </section>
 
           <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>

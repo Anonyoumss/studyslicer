@@ -24,6 +24,22 @@ export type VerdictValue = 'ALLOWED' | 'BLOCKED';
 
 export type LlmProvider = 'auto' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
 export type ConcreteProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
+/** Vault entry provider — adds OpenAI-compatible custom endpoints. */
+export type VaultProvider = ConcreteProvider | 'custom-openai';
+
+export type ApiEntryStatus = 'untested' | 'active' | 'rate-limited' | 'invalid';
+
+/** One row in the unified API key vault. */
+export interface ApiEntry {
+  id: string;
+  provider: VaultProvider;
+  apiKey: string;      // API key, or Ollama base URL when provider==='ollama'
+  baseUrl: string;     // custom-openai endpoint (e.g. https://openrouter.ai/api/v1)
+  model: string;       // model ID (free text allowed)
+  enabled: boolean;
+  status?: ApiEntryStatus;
+  lastError?: string;
+}
 
 export type Strictness = 'lenient' | 'balanced' | 'strict';
 export type UiTheme = 'academic' | 'signal';
@@ -43,6 +59,7 @@ export interface Settings {
   ollamaModel: string;
   strictness: Strictness;
   customTopics: string[];
+  customAllowedKeywords: string[]; // offline topic keywords that force-allow
   allowedDomains: string[];
   presetAllowlist: string[];
   darkMode: 'system' | 'light' | 'dark';
@@ -63,6 +80,7 @@ export interface Settings {
   // Legacy single-goal fields kept for backwards compatibility.
   dreamExam: string;
   dreamScore: string;
+  apiEntries: ApiEntry[]; // unified key vault (authoritative when non-empty)
 }
 
 export interface FocusSession {
@@ -165,7 +183,9 @@ export type VerdictSource =
   | 'llm-ollama'
   | 'fallback'
   | 'temp-pass'
-  | 'reward';
+  | 'reward'
+  | 'offline-keyword'
+  | 'offline-strict';
 
 export interface VerdictResult {
   verdict: VerdictValue;
@@ -227,6 +247,7 @@ export type Message =
   | { type: 'COMPANION_HINT' }
   | { type: 'SUGGEST_TOPICS' }
   | { type: 'LOOKUP_DATES' }
+  | { type: 'TEST_API_ENTRY'; entry: ApiEntry }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 

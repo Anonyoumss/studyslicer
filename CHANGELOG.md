@@ -2,6 +2,20 @@
 
 All notable changes to StudySlicer. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are `0.x` while in alpha.
 
+## [0.0.6-alpha] — 2026-11-29
+
+### Fixed
+- **Gemini 404 NOT_FOUND**: `gemini-3.1-flash` was not a valid text model ID. Catalog corrected — default is now `gemini-3.1-flash-lite`, and any Gemini `404`/not-found automatically retries `gemini-3.1-flash-lite` then `gemini-3.5-flash-lite`.
+- **Study Companion decoupled from AI**: the widget now mounts the instant a session is active, even when every API key fails — the FAB no longer waits on `GET_COMPANION_STATE`.
+
+### Added
+- **Unified API key vault** (Dashboard → Settings): unlimited entries, each storing provider (Gemini / OpenAI / Claude / Ollama Local / Custom OpenAI-compatible) + API key or base URL + model ID, with per-entry status badge (`Active` / `Rate-Limited` / `Invalid / 404` / `Untested`), Test and Remove buttons.
+- **Sequential failover**: classification tries vault entries top-to-bottom; a `429`/`404`/network/timeout marks that entry cooled-down (60s) and immediately falls through to the next — the check never blocks on one dead key.
+- **Strict offline topic-keyword blocker**: during an active session with AI offline/unconfigured, the local matcher checks title + URL + query + snippet against session topics and custom keywords (lowercased, Arabic diacritics stripped, word-boundary for short Latin tokens). Match → `ALLOWED` (`offline-keyword`); no match on a non-allowlisted domain → `BLOCKED` (`offline-strict`) with the Focus Shield.
+- **Custom allowed keywords** chip input in Settings for tuning the offline blocker.
+- **Live companion preview** in Dashboard Settings: motto, dream photo cycling, daily stats/streak, and a working Study hint button.
+- Provider selector gained an **Auto failover** option; vault order is authoritative when entries exist.
+
 ## [0.0.5-alpha] — 2026-11-29
 
 ### Added

@@ -1,16 +1,35 @@
-# StudySlicer — Build Report (v0.0.5-alpha)
+# StudySlicer — Build Report (v0.0.6-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
 distraction blocking, honest engagement timing, bilingual EN/AR support, a
-total study audit trail, and an adaptive Pomodoro engine — on your custom
-color palettes with Material 3 Expressive geometry.
+total study audit trail, an adaptive Pomodoro engine, and a unified API key
+vault with offline-first blocking — on your custom color palettes with
+Material 3 Expressive geometry.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.5` — **Alpha phase**. Tagged `v0.0.5-alpha`.
+- **Version:** `0.0.6` — **Alpha phase**. Tagged `v0.0.6-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
   (IndexedDB, schema v2) · Framer Motion · anime.js (landing) · lucide-react ·
   Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0c. v0.0.6-alpha changelog
+
+| Area | v0.0.5-alpha | v0.0.6-alpha |
+|---|---|---|
+| Gemini models | `gemini-3.1-flash` default (invalid → 404) | **Valid catalog**: default `gemini-3.1-flash-lite`; 404/not-found auto-retries `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`; probes use real `generateContent` |
+| API keys | Per-provider key boxes + Gemini chip pool | **Unified key vault**: unlimited entries = provider + key/URL + model + status badge (`Active`/`Rate-Limited`/`Invalid / 404`/`Untested`) + per-entry Test/Remove; providers incl. Ollama Local & Custom OpenAI-compatible |
+| Failover | Rotate Gemini keys on 429 only | **Sequential failover**: `generateSmart()` tries every enabled entry top-to-bottom; any retryable error (429/404/network/timeout) cools the entry down 60 s and falls through — classification, hints, mottos, topic expansion, date lookup all use it |
+| Offline blocking | Lenient `ALLOWED` fallback | **Strict topic matcher**: active session + AI down → title/URL/query/snippet matched against session topics + custom keywords (lowercase, Arabic diacritics stripped, word-boundary for ≤4-char Latin tokens). Match → `ALLOWED` (`offline-keyword`); no match → `BLOCKED` (`offline-strict`) + Focus Shield |
+| Custom keywords | — | `customAllowedKeywords` chip input in Settings tunes the offline blocker |
+| Companion | Mounted only after state fetch resolved | **Decoupled**: FAB mounts the instant `focusSession.active` — never gated on AI or `GET_COMPANION_STATE` success; live preview card added to Dashboard Settings (motto, dream-photo cycling, stats/streak, working hint button) |
+| Provider selector | Gemini/Ollama/OpenAI/Claude | Added **Auto failover** option; vault order is authoritative when entries exist |
+
+### Bug fixes
+- `llm.ts` rewritten around `ApiEntry` credentials (`entriesFor`, `generateWithEntry`, `generateSmart`, `probeEntry`); legacy per-provider fields still synthesise entries so existing installs keep working.
+- `TEST_API_ENTRY` message added for per-key vault testing.
 
 ---
 
@@ -252,7 +271,7 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v0.0.5-alpha` pushed → Release workflow builds `studyslicer-v0.0.5-alpha.zip` with CHANGELOG notes |
+| Tag | `v0.0.6-alpha` pushed → Release workflow builds `studyslicer-v0.0.6-alpha.zip` with CHANGELOG notes |
 | Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
 | Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |
