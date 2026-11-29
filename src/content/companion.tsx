@@ -87,6 +87,8 @@ function CompanionCard({ state, onClose, onHint }: {
   onHint: () => void;
 }) {
   const [imgIdx, setImgIdx] = useState(0);
+  const [actionResult, setActionResult] = useState('');
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
   const imgs = state.dreamImages;
   const reward = state.pomodoro.rewardUntil > Date.now();
   const mood = reward ? 'reward' : state.session ? 'study' : 'idle';
@@ -139,12 +141,43 @@ function CompanionCard({ state, onClose, onHint }: {
           <span className="ds-ltr">{countdown.days}d</span> {countdown.label}
         </div>
       )}
+      {state.goal?.university && (
+        <div className="ss-comp-goal">
+          {state.goal.university}
+          {state.goal.tests?.[0]?.targetScore ? ` · ${state.goal.tests[0].name} ${state.goal.tests[0].targetScore}` : ''}
+        </div>
+      )}
 
       <div className="ss-comp-actions">
         <button className="ss-comp-hint" onClick={onHint}>
           <Sparkles size={13} /> {t('studyHint')}
         </button>
+        {(['explain', 'quiz', 'progress'] as const).map((a) => (
+          <button
+            key={a}
+            className="ss-comp-hint"
+            disabled={actionLoading !== null}
+            onClick={async () => {
+              setActionLoading(a);
+              setActionResult('');
+              try {
+                const res = (await chrome.runtime.sendMessage({
+                  type: 'COMPANION_ACTION',
+                  action: a,
+                  url: location.href,
+                  title: document.title,
+                })) as { ok: boolean; text?: string };
+                if (res.ok && res.text) setActionResult(res.text);
+              } catch { /* ignore */ }
+              setActionLoading(null);
+            }}
+          >
+            {actionLoading === a ? '…' : t(`companion${a[0].toUpperCase()}${a.slice(1)}`)}
+          </button>
+        ))}
       </div>
+      {actionLoading && <div className="ss-comp-result">…</div>}
+      {actionResult && <div className="ss-comp-result">{actionResult}</div>}
     </motion.div>
   );
 }
@@ -246,8 +279,11 @@ export async function mountCompanion(): Promise<void> {
 
   hostEl = document.createElement('div');
   hostEl.id = HOST_ID;
+  // Hardened positioning: page CSS can never hide or move the widget.
   hostEl.style.cssText =
-    'position:fixed;inset-inline-end:16px;bottom:16px;z-index:2147483645;pointer-events:none;';
+    'display:block !important;position:fixed !important;bottom:20px !important;' +
+    'inset-inline-end:16px;right:20px;z-index:2147483646 !important;' +
+    'pointer-events:none;';
   const shadow = hostEl.attachShadow({ mode: 'open' });
 
   const styleEl = document.createElement('style');

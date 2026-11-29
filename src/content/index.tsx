@@ -1,5 +1,11 @@
 import { gatherPageContext } from './pageContext';
-import { hideOverlay, isOverlayMounted, mountOverlay } from './overlay';
+import {
+  hideOverlay,
+  hideVerifyVeil,
+  isOverlayMounted,
+  mountOverlay,
+  showVerifyVeil,
+} from './overlay';
 import { hideCompanion, isCompanionMounted, mountCompanion } from './companion';
 import { AI_CHAT_HOSTS } from '../shared/knowledge';
 import type { Category, PageContext, SessionMode } from '../shared/types';
@@ -78,17 +84,39 @@ function hideScanBadge(): void {
 
 // ── Classification ──────────────────────────────────────────────────────────
 
+/** True on AI-assistant new-chat screens — never page-classified. */
+function isAiChatNewChat(): boolean {
+  if (!isAiChatHost()) return false;
+  const segs = location.pathname.split('/').filter(Boolean);
+  return (
+    segs.length === 0 ||
+    (segs.length === 1 && ['new', 'app', 'chat', 'c'].includes(segs[0]))
+  );
+}
+
 async function evaluateAndMaybeBlock(): Promise<void> {
   // Zero judging while idle: no session → no classify call, no verdict.
   if (!sessionActive) {
     hideOverlay();
     hideScanBadge();
+    hideVerifyVeil();
+    return;
+  }
+  // New-chat screens on AI assistants are always allowed — prompts are
+  // gated on submit instead of blocking before the user can type.
+  if (isAiChatNewChat()) {
+    hideOverlay();
+    hideScanBadge();
+    hideVerifyVeil();
     return;
   }
   const ctx = gatherPageContext();
   // YouTube watch pages: wait for real metadata before classifying (handled
   // by the caller delay — see youtubeReady below).
   showScanBadge();
+  // If classification takes >400ms, show the lightweight verifying veil so
+  // the user knows a check is in flight (it lifts on ALLOWED instantly).
+  const veilTimer = setTimeout(showVerifyVeil, 400);
   try {
     const res = (await chrome.runtime.sendMessage({
       type: 'CLASSIFY',
@@ -96,6 +124,7 @@ async function evaluateAndMaybeBlock(): Promise<void> {
     })) as ClassifyResponse;
 
     hideScanBadge();
+    hideVerifyVeil();
     if (!res.ok || !res.verdict) return;
 
     if (res.verdict.verdict === 'BLOCKED' && res.sessionActive) {
@@ -105,7 +134,10 @@ async function evaluateAndMaybeBlock(): Promise<void> {
     }
   } catch {
     hideScanBadge();
+    hideVerifyVeil();
     // Service worker asleep or extension reloading — ignore.
+  } finally {
+    clearTimeout(veilTimer);
   }
 }
 
@@ -329,7 +361,7 @@ async function initialEval(): Promise<void> {
     await waitForYouTubeMeta();
   } else {
     // Small delay so the page renders some content for the snippet.
-    await new Promise((r) => setTimeout(r, 800));
+    await new Promise((r) => setTimeout(r, 300));
   }
   await evaluateAndMaybeBlock();
 }

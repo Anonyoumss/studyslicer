@@ -120,7 +120,7 @@ const POPUP_MODE_OPTIONS: { id: SessionMode; label: string }[] = [
 ];
 
 const END_REASON_MIN = 80;
-const APP_VERSION = '0.0.6';
+const APP_VERSION = '0.0.7';
 
 function daysUntil(iso: string): number | null {
   if (!iso) return null;
@@ -521,11 +521,11 @@ export default function App() {
             <div style={{ flex: 1 }}>
               <h3 style={{ margin: '0 0 8px' }}>{t('whatsNew')}</h3>
               <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13, color: 'var(--text-muted)' }}>
-                <li>Fixed Gemini 404s — valid model catalog + automatic fallback to flash-lite</li>
-                <li>Unified API key vault: provider + key + model per entry, sequential failover</li>
-                <li>Strict offline topic-keyword blocker — works with zero API keys</li>
-                <li>Study companion now mounts instantly, even when AI is offline</li>
-                <li>Adaptive Pomodoro, multi-test goal board &amp; local image cache</li>
+                <li>Faster blocking: early classify on navigation commit, "Verifying study topic…" veil, 3.5s LLM budget</li>
+                <li>AI chat new-chat screens (Claude, ChatGPT, Gemini) never block before you type</li>
+                <li>120-char pass replaced by an AI gatekeeper debate + one-time 2-minute emergency pass</li>
+                <li>Study companion hardened &amp; smarter: Explain / Quiz / Progress actions on every page</li>
+                <li>Unified API key vault with sequential failover &amp; strict offline blocker</li>
               </ul>
             </div>
             <button className="btn btn-tonal" style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={dismissWhatsNew}>

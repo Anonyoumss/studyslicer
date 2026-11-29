@@ -163,20 +163,74 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           });
           break;
         }
-        case 'OVERRIDE': {
-          const session = await getSession();
-          if (!session) {
-            sendResponse({ ok: false, error: 'No active focus session' });
+        case 'REQUEST_PASS': {
+          const kind = msg.kind === 'emergency' ? 'emergency' : 'study';
+          const text = (msg.text ?? '').trim();
+          if (text.length < 20) {
+            sendResponse({ ok: false, error: 'Explain a bit more — the gatekeeper needs a real argument.' });
             break;
           }
-          await grantTempPass(msg.url, 5);
-          await recordOverride(msg.url, msg.url, msg.sentence);
-          if (sender.tab?.id) {
-            await chrome.tabs
-              .sendMessage(sender.tab.id, { type: 'HIDE_BLOCK', tabId: sender.tab.id })
-              .catch(() => {});
+          const settings = await getSettings();
+          const session = await getSession();
+          const topics = effectiveSessionTopics(
+            session?.mode,
+            session?.topics,
+            settings.customTopics,
+          );
+
+          // One-time emergency flag — stored locally, never resettable.
+          const flagKey = 'emergencyPassUsed';
+          const flagRes = await chrome.storage.local.get(flagKey);
+          if (kind === 'emergency' && flagRes[flagKey]) {
+            sendResponse({
+              ok: false,
+              error: 'Emergency pass already used — it is one-time only. Get back to studying.',
+            });
+            break;
           }
-          sendResponse({ ok: true });
+
+          const pageDesc = `"${msg.title || msg.url}" (${msg.url})`;
+          const prompt =
+            kind === 'emergency'
+              ? `A student blocked from ${pageDesc} during a study session claims a REAL-WORLD emergency requiring this exact browser tab. Their claim: "${text}". Reply with strict JSON only: {"grant":boolean,"reply":"string"}. Grant ONLY if the claim is a specific, coherent urgent need that genuinely requires this browser page (not just wanting to browse). Otherwise reject and tell them firmly to use their phone instead.`
+              : `A student blocked from ${pageDesc} during a ${session?.mode.toUpperCase() ?? 'study'} session (topics: ${topics.slice(0, 8).join(', ')}) claims this page actually helps their studying. Their argument: "${text}". Reply with strict JSON only: {"grant":boolean,"reply":"string"}. Grant ONLY if the argument specifically and plausibly connects this page to their test topics. If it is nonsense, evasive, or just wants entertainment, reject with a sharp one-sentence rebuttal.`;
+
+          try {
+            const { text: raw } = await generateSmart(settings, prompt, 200);
+            const m = raw.match(/\{[\s\S]*\}/);
+            const parsed = m ? (JSON.parse(m[0]) as { grant?: unknown; reply?: unknown }) : null;
+            const grant = parsed?.grant === true;
+            const reply = typeof parsed?.reply === 'string' ? parsed.reply.slice(0, 300) : '';
+            if (grant) {
+              if (kind === 'emergency') {
+                await chrome.storage.local.set({ [flagKey]: true });
+                await grantTempPass(msg.url, 2);
+                await recordOverride(msg.url, msg.title ?? msg.url, `EMERGENCY_OVERRIDE: ${text.slice(0, 80)}`);
+              } else {
+                // Session-scoped whitelist for this exact URL.
+                await grantTempPass(msg.url, 24 * 60);
+                await recordOverride(msg.url, msg.title ?? msg.url, `STUDY_JUSTIFICATION: ${text.slice(0, 80)}`);
+              }
+              if (sender.tab?.id) {
+                await chrome.tabs
+                  .sendMessage(sender.tab.id, { type: 'HIDE_BLOCK', tabId: sender.tab.id })
+                  .catch(() => {});
+              }
+              sendResponse({ ok: true, granted: true, reply });
+            } else {
+              sendResponse({ ok: true, granted: false, reply: reply || 'Rejected.' });
+            }
+          } catch {
+            sendResponse({
+              ok: false,
+              offline: true,
+              error: 'AI offline — pass requests are disabled so they cannot be gamed.',
+            });
+          }
+          break;
+        }
+        case 'COMPANION_ACTION': {
+          sendResponse({ ok: true, text: await companionAction(msg) });
           break;
         }
         case 'GET_POPUP_STATE': {
@@ -377,6 +431,53 @@ async function companionHint(): Promise<string> {
     /* fall through to canned hint */
   }
   return FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)];
+}
+
+// ── Companion smart actions (explain / quiz / progress) ────────────────────
+
+const ACTION_FALLBACKS: Record<string, string> = {
+  explain:
+    'Focus on the core rule or formula on this page — write it down once from memory, then check. Retrieval beats re-reading.',
+  quiz: 'Quick check: what is the single most important formula or rule from what you just studied? Try to recall it before looking again.',
+};
+
+async function companionAction(
+  msg: Extract<Message, { type: 'COMPANION_ACTION' }>,
+): Promise<string> {
+  const [settings, session, summary] = await Promise.all([
+    getSettings(),
+    getSession(),
+    getLiveSummary(),
+  ]);
+  const topics = effectiveSessionTopics(session?.mode, session?.topics, settings.customTopics);
+
+  if (msg.action === 'progress') {
+    const pom = summary?.pomodoro;
+    const mins = Math.floor((summary?.todayStats.allowedSeconds ?? 0) / 60);
+    const streak = await computeStreak();
+    const block =
+      pom && pom.rewardUntil > Date.now()
+        ? `reward break (~${Math.max(1, Math.ceil(((pom.rewardUntil - Date.now()) * (pom.rewardWarp || 1)) / 60000))}m left)`
+        : pom?.blocksDone
+          ? 'next block: 20:00 study / 02:00 break'
+          : 'first block: 25:00 study';
+    return `Today: ${mins}m verified study · ${streak}d streak · ${block}. Topics: ${topics.slice(0, 4).join(', ') || 'general'}.`;
+  }
+
+  const page = msg.title || msg.url || 'this page';
+  const prompt =
+    msg.action === 'quiz'
+      ? `The student is studying ${topics.slice(0, 6).join(', ') || 'standardized tests'} and is viewing "${page}". Generate ONE quick practice question (max 30 words) with four A/B/C/D options and the correct answer letter. Plain text only.`
+      : `The student is studying ${topics.slice(0, 6).join(', ') || 'standardized tests'} and is viewing "${page}". In max 40 words, explain the single most important concept, formula, or rule they should extract from this page. Plain text, no markdown.`;
+
+  try {
+    const { text } = await generateSmart(settings, prompt, msg.action === 'quiz' ? 220 : 160);
+    const out = text.trim();
+    if (out.length > 10) return out.slice(0, 600);
+  } catch {
+    /* offline — canned fallback */
+  }
+  return ACTION_FALLBACKS[msg.action] ?? '';
 }
 
 // ── Dream goal board: auto-curated images + generated motto ────────────────

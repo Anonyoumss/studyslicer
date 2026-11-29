@@ -2,6 +2,18 @@
 
 All notable changes to StudySlicer. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are `0.x` while in alpha.
 
+## [0.0.7-alpha] — 2026-11-29
+
+### Fixed
+- **Blocking speed**: classification already fired on `webNavigation.onCommitted`; now ambiguous pages show an instant non-blocking "Verifying study topic…" veil after 400ms (lifts the millisecond `ALLOWED` returns), the initial content delay dropped 800ms→300ms, and the LLM judge has a hard **3.5s budget** before the offline topic matcher decides.
+- **AI chat sites blocked before typing**: new-chat screens on `claude.ai`, `chatgpt.com`, `gemini.google.com`, `perplexity.ai`, etc. are never page-classified — prompts are still gated on submit, and existing conversation threads still evaluate.
+- **Study Companion visibility**: shadow host now uses hardened `!important` fixed positioning so page CSS cannot hide it; the FAB mounts instantly on any active session.
+
+### Changed
+- **120-character pass removed**: the Focus Shield no longer grants a 5-minute pass for typed text. It is now an **AI gatekeeper debate** — "This helps my study" arguments are judged against the page title/URL/topics (nonsense like "hi hi hi" is rebutted), and "Emergency" claims get one challenged attempt that grants a **one-time 2-minute window** logged as `EMERGENCY_OVERRIDE`.
+- **Offline = debate disabled**: with no reachable AI entry the pass buttons are disabled entirely, so text can never be gamed offline.
+- **Companion intelligence**: the card now shows goal university + first target test/score, plus three AI-powered actions — **Explain** (core concept of the current page), **Quiz** (one A/B/C/D practice question), and **Progress** (verified minutes, streak, Pomodoro block status) — via the new `COMPANION_ACTION` message.
+
 ## [0.0.6-alpha] — 2026-11-29
 
 ### Fixed

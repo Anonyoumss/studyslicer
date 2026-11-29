@@ -1,4 +1,4 @@
-# StudySlicer — Build Report (v0.0.6-alpha)
+# StudySlicer — Build Report (v0.0.7-alpha)
 
 Chrome Manifest V3 extension for standardized-test prep: topic-driven AI
 distraction blocking, honest engagement timing, bilingual EN/AR support, a
@@ -8,10 +8,25 @@ Material 3 Expressive geometry.
 
 - **Repo:** https://github.com/Anonyoumss/studyslicer (public)
 - **Landing page:** https://anonyoumss.github.io/studyslicer/ (GitHub Pages, `docs/`)
-- **Version:** `0.0.6` — **Alpha phase**. Tagged `v0.0.6-alpha`.
+- **Version:** `0.0.7` — **Alpha phase**. Tagged `v0.0.7-alpha`.
 - **Stack:** React 19 · TypeScript · Vite 6 · `@crxjs/vite-plugin` (MV3) · Dexie
   (IndexedDB, schema v2) · Framer Motion · anime.js (landing) · lucide-react ·
   Fontsource (IBM Plex Sans, IBM Plex Sans Arabic, Fraunces, Amiri, IBM Plex Mono).
+
+---
+
+## 0d. v0.0.7-alpha changelog
+
+| Area | v0.0.6-alpha | v0.0.7-alpha |
+|---|---|---|
+| Blocking speed | Page renders, then classify | Early classify on `onCommitted` + **"Verifying study topic…" veil** (shows after 400ms, lifts on ALLOWED), initial delay 800→300ms, **3.5s LLM budget** before offline matcher |
+| AI chat sites | Could block claude.ai/chatgpt before typing | **New-chat rule**: `/`, `/new`, `/app`, `/chat`, `/c` screens on AI hosts are never page-classified; prompts gated on submit; existing threads still evaluate |
+| Pass bypass | 120-char typed sentence → 5-min pass (gameable) | **AI gatekeeper debate**: "This helps my study" judged vs page/topics (nonsense rebutted → URL whitelisted for session); "Emergency" → challenged, grants **one-time 2-min** window logged `EMERGENCY_OVERRIDE`; **offline = buttons disabled** |
+| Companion | FAB could stay hidden if state fetch failed | Hardened `!important` fixed host CSS + instant mount; card shows goal uni/test/score + **Explain / Quiz / Progress** AI actions (`COMPANION_ACTION`) |
+
+### Bug fixes
+- `OVERRIDE` message retired (legacy type kept in union); `REQUEST_PASS` enforces min-20-char + AI verdict in the service worker.
+- Emergency pass is one-time via `chrome.storage.local` flag — cannot be repeated.
 
 ---
 
@@ -271,7 +286,7 @@ cd studyslicer && npm install && npm run build   # → dist/
 | Item | Status |
 |---|---|
 | Repo | https://github.com/Anonyoumss/studyslicer (public) |
-| Tag | `v0.0.6-alpha` pushed → Release workflow builds `studyslicer-v0.0.6-alpha.zip` with CHANGELOG notes |
+| Tag | `v0.0.7-alpha` pushed → Release workflow builds `studyslicer-v0.0.7-alpha.zip` with CHANGELOG notes |
 | Prior releases | `v2.0.0`, `v1.0.0` (superseded) |
 | Version policy | Alpha phase — stays `0.0.x` until all features verified, then 1.0.0 |
 | Discussions | Enabled — issues for bugs, discussions for ideas/features |

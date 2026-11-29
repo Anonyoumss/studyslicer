@@ -1,16 +1,18 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { motion } from 'framer-motion';
-import { ShieldAlert, Flame, ArrowLeft, Lock } from 'lucide-react';
+import { ShieldAlert, Flame, ArrowLeft, Lock, Loader2 } from 'lucide-react';
 import overlayCss from './overlay.css?inline';
 import { applyTheme, resolveMode } from '../shared/theme';
 import { getSettings } from '../shared/settings';
 import { setUiLanguage, t } from '../shared/i18n';
 import type { Category } from '../shared/types';
 
-const REQUIRED_CHARS = 120;
+const MIN_DEBATE_CHARS = 30;
 const SPRING_SLOW = { type: 'spring' as const, stiffness: 300, damping: 35 };
 const SPRING_FAST = { type: 'spring' as const, stiffness: 1400, damping: 67 };
+
+type PassKind = 'study' | 'emergency';
 
 interface OverlayProps {
   reason: string;
@@ -20,33 +22,65 @@ interface OverlayProps {
 
 function BlockerOverlay({ reason, category, streak }: OverlayProps) {
   const [sentence, setSentence] = useState('');
+  const [reply, setReply] = useState('');
   const [error, setError] = useState('');
-  const [unlocking, setUnlocking] = useState(false);
+  const [busy, setBusy] = useState<PassKind | null>(null);
+  const [aiOffline, setAiOffline] = useState(false);
 
-  const remaining = REQUIRED_CHARS - sentence.length;
-  const canUnlock = sentence.trim().length >= REQUIRED_CHARS && !unlocking;
+  const canDebate = sentence.trim().length >= MIN_DEBATE_CHARS && !busy && !aiOffline;
 
   const blockEditingKeys = useCallback((e: React.ClipboardEvent | React.DragEvent) => {
     e.preventDefault();
   }, []);
 
-  const handleUnlock = useCallback(async () => {
-    if (!canUnlock) return;
-    setUnlocking(true);
-    setError('');
-    try {
-      const res = (await chrome.runtime.sendMessage({
-        type: 'OVERRIDE',
-        url: location.href,
-        sentence: sentence.trim(),
-      })) as { ok: boolean; error?: string };
-      if (!res.ok) setError(res.error ?? 'Override failed.');
-      // On success the background sends HIDE_BLOCK; nothing else to do here.
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Override failed.');
-      setUnlocking(false);
-    }
-  }, [canUnlock, sentence]);
+  // Offline → debate is disabled entirely so it cannot be gamed with text.
+  useEffect(() => {
+    void chrome.runtime
+      .sendMessage({ type: 'GET_LLM_STATUS' })
+      .then((r) => {
+        const st = (r as { ok: boolean; status?: { reachable: boolean | null } }).status;
+        if (st && st.reachable === false) setAiOffline(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handlePass = useCallback(
+    async (kind: PassKind) => {
+      if (!canDebate) return;
+      setBusy(kind);
+      setError('');
+      setReply('');
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'REQUEST_PASS',
+          url: location.href,
+          title: document.title,
+          text: sentence.trim(),
+          kind,
+        })) as {
+          ok: boolean;
+          granted?: boolean;
+          reply?: string;
+          error?: string;
+          offline?: boolean;
+        };
+        if (res.offline) {
+          setAiOffline(true);
+          setError(t('passOffline'));
+        } else if (res.ok && res.granted) {
+          // Background grants the pass and sends HIDE_BLOCK.
+          setReply(res.reply ?? '');
+        } else {
+          setReply(res.reply ?? '');
+          setError(res.error ?? '');
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Request failed.');
+      }
+      setBusy(null);
+    },
+    [canDebate, sentence],
+  );
 
   return (
     <motion.div
@@ -94,11 +128,12 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
         <div className="ss-override">
           <div className="ss-override-head">
             <Lock size={14} />
-            <span>{t('needPage')}</span>
+            <span>{t('debateTitle')}</span>
           </div>
+          <p className="ss-debate-hint">{t('debateHint')}</p>
           <textarea
             className="ss-textarea"
-            rows={4}
+            rows={3}
             value={sentence}
             onChange={(e) => setSentence(e.target.value)}
             onPaste={blockEditingKeys}
@@ -106,24 +141,39 @@ function BlockerOverlay({ reason, category, streak }: OverlayProps) {
             onCut={blockEditingKeys}
             onDrop={blockEditingKeys}
             onDragOver={blockEditingKeys}
-            placeholder="e.g. I need this article because it explains quadratic word problems that appear on the SAT..."
-            disabled={unlocking}
+            placeholder={t('debateHint')}
+            disabled={!!busy || aiOffline}
           />
           <div className="ss-override-foot">
-            <span className={remaining > 0 ? 'ss-count' : 'ss-count ss-count-ok'}>
-              {Math.max(0, remaining)} {t('moreChars')}
+            <span className={sentence.trim().length >= MIN_DEBATE_CHARS ? 'ss-count ss-count-ok' : 'ss-count'}>
+              {sentence.trim().length}/{MIN_DEBATE_CHARS}
             </span>
-            <motion.button
-              className="ss-btn ss-btn-tonal"
-              whileTap={{ scale: 0.96 }}
-              transition={SPRING_FAST}
-              disabled={!canUnlock}
-              onClick={handleUnlock}
-            >
-              {unlocking ? t('unlocking') : t('grantPass')}
-            </motion.button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <motion.button
+                className="ss-btn ss-btn-tonal"
+                whileTap={{ scale: 0.96 }}
+                transition={SPRING_FAST}
+                disabled={!canDebate}
+                onClick={() => void handlePass('study')}
+              >
+                {busy === 'study' ? <Loader2 size={14} className="ss-spin" /> : null}
+                {t('argueStudy')}
+              </motion.button>
+              <motion.button
+                className="ss-btn ss-btn-danger"
+                whileTap={{ scale: 0.96 }}
+                transition={SPRING_FAST}
+                disabled={!canDebate}
+                onClick={() => void handlePass('emergency')}
+              >
+                {busy === 'emergency' ? <Loader2 size={14} className="ss-spin" /> : null}
+                {t('emergencyBtn')}
+              </motion.button>
+            </div>
           </div>
+          {aiOffline && <p className="ss-error">{t('passOffline')}</p>}
           {error && <p className="ss-error">{error}</p>}
+          {reply && <p className="ss-reply">{reply}</p>}
         </div>
       </motion.div>
     </motion.div>
@@ -197,3 +247,30 @@ export function isOverlayMounted(): boolean {
 }
 
 export { mountOverlay };
+
+// ── "Verifying study topic…" veil (non-blocking, auto-lifts) ───────────────
+
+const VEIL_ID = 'studyslicer-veil-host';
+let veilEl: HTMLElement | null = null;
+
+export function showVerifyVeil(): void {
+  if (veilEl || document.getElementById(VEIL_ID)) return;
+  const el = document.createElement('div');
+  el.id = VEIL_ID;
+  el.style.cssText =
+    'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483646;' +
+    'display:flex;align-items:center;gap:8px;padding:6px 16px;border-radius:9999px;' +
+    'background:rgba(28,43,74,0.92);color:#F6F5F1;font:600 12px/1 "IBM Plex Sans",system-ui,sans-serif;' +
+    'letter-spacing:0.4px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,0.25);';
+  el.innerHTML =
+    '<span class="ss-veil-spin" style="width:10px;height:10px;border:2px solid #F6F5F1;border-top-color:transparent;border-radius:50%;display:inline-block;animation:ssveilrot .8s linear infinite"></span>' +
+    `<span>${t('verifyingTopic')}</span>` +
+    '<style>@keyframes ssveilrot{to{transform:rotate(360deg)}}</style>';
+  (document.body ?? document.documentElement).appendChild(el);
+  veilEl = el;
+}
+
+export function hideVerifyVeil(): void {
+  veilEl?.remove();
+  veilEl = null;
+}

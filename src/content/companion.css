@@ -144,7 +144,7 @@
   margin-top: 2px;
 }
 
-.ss-comp-actions { display: flex; }
+.ss-comp-actions { display: flex; flex-direction: column; gap: 6px; }
 
 .ss-comp-hint {
   display: inline-flex;
@@ -187,4 +187,23 @@
   font-weight: 600;
   color: var(--text);
   text-align: center;
+}
+
+.ss-comp-goal {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  margin: 6px 0 0;
+}
+
+.ss-comp-result {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  white-space: pre-wrap;
 }

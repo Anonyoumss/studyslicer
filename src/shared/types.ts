@@ -229,7 +229,7 @@ export type Message =
   | { type: 'EVAL_PAGE'; tabId: number }
   | { type: 'SHOW_BLOCK'; tabId: number; reason: string; category: Category }
   | { type: 'HIDE_BLOCK'; tabId: number }
-  | { type: 'OVERRIDE'; url: string; sentence: string }
+  | { type: 'OVERRIDE'; url: string; sentence: string } // legacy — unused since v0.0.7
   | { type: 'ACTIVITY'; kind?: 'input' | 'video' }
   | { type: 'GET_POPUP_STATE' }
   | { type: 'GET_LIVE_SUMMARY' }
@@ -248,6 +248,19 @@ export type Message =
   | { type: 'SUGGEST_TOPICS' }
   | { type: 'LOOKUP_DATES' }
   | { type: 'TEST_API_ENTRY'; entry: ApiEntry }
+  | {
+      type: 'REQUEST_PASS';
+      url: string;
+      title?: string;
+      text: string;
+      kind: 'study' | 'emergency';
+    }
+  | {
+      type: 'COMPANION_ACTION';
+      action: 'explain' | 'quiz' | 'progress';
+      url?: string;
+      title?: string;
+    }
   | { type: 'CLEAR_DATA' }
   | { type: 'TEST_CONNECTION' };
 

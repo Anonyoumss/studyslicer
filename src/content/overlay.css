@@ -165,3 +165,27 @@
 .ss-error { color: var(--danger); font-size: 12px; margin: 8px 0 0; }
 
 .ds-ltr { unicode-bidi: isolate; direction: ltr; }
+
+.ss-btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+.ss-btn-danger:hover:not(:disabled) { filter: brightness(1.08); }
+
+.ss-debate-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+
+.ss-reply {
+  font-size: 12px;
+  color: var(--accent);
+  margin: 8px 0 0;
+  line-height: 1.45;
+  font-style: italic;
+}
+
+.ss-spin { animation: ssrot 0.9s linear infinite; }
+@keyframes ssrot { to { transform: rotate(360deg); } }

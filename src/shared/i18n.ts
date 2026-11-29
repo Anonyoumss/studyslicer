@@ -154,7 +154,17 @@ const STRINGS: Dict = {
   customKeywordsHint: { en: 'Pages matching these phrases stay allowed even with no API key. Anything else is blocked while a session is active.', ar: 'الصفحات المطابقة لهذه العبارات تبقى مسموحة حتى بدون مفتاح API. أي شيء آخر يُحظر أثناء الجلسة النشطة.' },
   providerAuto: { en: 'Auto failover', ar: 'تلقائي مع تجاوز' },
   companionPreview: { en: 'Live preview', ar: 'معاينة حية' },
-  whatsNew: { en: "What's new in v0.0.6-alpha", ar: 'ما الجديد في v0.0.6-alpha' },
+  verifyingTopic: { en: 'Verifying study topic…', ar: 'جارٍ التحقق من الموضوع الدراسي…' },
+  debateTitle: { en: 'Convince the gatekeeper', ar: 'أقنع حارس البوابة' },
+  debateHint: { en: 'Explain specifically how this page helps your active test — or claim a real emergency. Gibberish gets rebutted.', ar: 'اشرح تحديداً كيف تساعدك هذه الصفحة في اختبارك الحالي — أو ادّعِ طارئاً حقيقياً. الكلام الفارغ يُردّ.' },
+  argueStudy: { en: 'This helps my study', ar: 'هذا يساعد دراستي' },
+  emergencyBtn: { en: 'Emergency', ar: 'طارئ' },
+  passOffline: { en: 'AI offline — pass requests are disabled so they cannot be gamed.', ar: 'الذكاء الاصطناعي متوقف — طلبات التصريح معطلة حتى لا تُستغل.' },
+  emergencyUsed: { en: 'Emergency pass already used — it is one-time only.', ar: 'تم استخدام تصريح الطوارئ — وهو لمرة واحدة فقط.' },
+  companionExplain: { en: 'Explain', ar: 'اشرح' },
+  companionQuiz: { en: 'Quiz', ar: 'اختبرني' },
+  companionProgress: { en: 'Progress', ar: 'تقدمي' },
+  whatsNew: { en: "What's new in v0.0.7-alpha", ar: 'ما الجديد في v0.0.7-alpha' },
 };
 
 export function t(key: keyof typeof STRINGS | string): string {

@@ -158,7 +158,14 @@ export async function classify(ctx: PageContext): Promise<VerdictResult> {
   //    for passive logging).
   if (sessionActive) {
     try {
-    const { result, provider } = await judgeWithLlm(settings, ctx, topics);
+    // Fast-path budget: ambiguous pages get 3.5s for the LLM before the
+    // offline topic matcher decides — keeps blocking snappy.
+    const { result, provider } = await Promise.race([
+      judgeWithLlm(settings, ctx, topics),
+      new Promise<never>((_, rej) =>
+        setTimeout(() => rej(new Error('LLM timeout (3.5s)')), 3500),
+      ),
+    ]);
     const verdict: VerdictResult = {
       verdict: result.allowed ? 'ALLOWED' : 'BLOCKED',
       category: normalizeCategory(result.subject),
